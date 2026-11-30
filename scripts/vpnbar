@@ -1358,6 +1358,62 @@ uplink_state() {
   esac
 }
 
+# The resolvers the network itself handed out: the DNS servers of the primary
+# service, which is the Wi-Fi or the cable this machine is on, not a tunnel.
+network_resolvers() {
+  command -v scutil >/dev/null 2>&1 || return 0
+  local primary
+  primary="$(scutil <<<"show State:/Network/Global/IPv4" 2>/dev/null | awk '/PrimaryService/ { print $3; exit }')"
+  [ -n "${primary}" ] || return 0
+  dns_servers_of "${primary}"
+}
+
+# Does one of these resolvers answer for the probe's name? Asked of each one
+# directly, past whatever this machine has put in front of them.
+resolves_at() {
+  local server answer
+  for server in "$@"; do
+    answer="$(dig +time="${UPLINK_WAIT}" +tries=1 +short "@${server}" "${UPLINK_HOST}" 2>/dev/null)" || continue
+    answer="$(printf '%s\n' "${answer}" | grep -v '^;' | tr -d '[:space:]' || true)"
+    [ -n "${answer}" ] && return 0
+  done
+  return 1
+}
+
+# `uplink_state`, with its `unresolved` asked once more.
+#
+# A router with no uplink behind it usually stops resolving too, because its
+# resolver forwards to the uplink it no longer has. Measured on 30.11.2026: the
+# Wi-Fi lost its uplink for seven minutes, and every name lookup failed with it.
+# That is not a fault on this machine, and `unresolved` says it is. So the
+# network's own resolvers are asked directly: when they answer nothing either,
+# the fault is the network and the answer is `offline`. When they answer, or
+# cannot be found or asked, it stays `unresolved`.
+uplink_verdict() {
+  local state servers
+  state="$(uplink_state)"
+  if [ "${state}" = unresolved ] && command -v dig >/dev/null 2>&1; then
+    servers="$(network_resolvers | tr '\n' ' ')"
+    servers="${servers% }"
+    # shellcheck disable=SC2086
+    if [ -n "${servers}" ] && ! resolves_at ${servers}; then
+      state=offline
+    fi
+  fi
+  echo "${state}"
+}
+
+# One word for the Spoon: what `doctor` says under The network, without the
+# rest of the report. `nogateway`, `reachable`, `portal`, `unresolved`,
+# `offline`, or `unknown`.
+cmd_uplink() {
+  if [ -z "$(default_gateway)" ]; then
+    echo nogateway
+    return 0
+  fi
+  uplink_verdict
+}
+
 # Network extensions that are activated but not enabled.
 #
 # This is the state a GlobalProtect that only a reboot could fix was in:
@@ -1498,7 +1554,7 @@ cmd_doctor() {
     # answer in the direction this section exists to avoid. The ping is asked
     # afterwards, and only where it adds something: it tells a hotspot with no
     # data of its own from a Wi-Fi that joined and was handed nothing.
-    uplink="$(uplink_state)"
+    uplink="$(uplink_verdict)"
     case "${uplink}" in
       reachable) ok "the internet answers through ${gateway}" ;;
       portal)
@@ -2085,8 +2141,9 @@ case "${1:-}" in
     shift
     cmd_local "$@"
     ;;
+  uplink) cmd_uplink ;;
   *)
-    echo "usage: ${0##*/} start|stop|restart|link|unlink|app|doctor|clean|local" >&2
+    echo "usage: ${0##*/} start|stop|restart|link|unlink|app|doctor|clean|local|uplink" >&2
     exit 2
     ;;
 esac

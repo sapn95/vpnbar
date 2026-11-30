@@ -540,8 +540,9 @@ end
 --- @param paused boolean|nil everything was disconnected on purpose (ADR 0041)
 --- @param unrouted table|nil map of profile id to what it does not carry:
 ---   `{ address, via, unclaimed }`, see `routes.carries`
+--- @param offline table|nil what to say about the network, from `uplink.notice`
 --- @return table list of items: { title, action?, separator?, disabled?, menu?, tooltip? }
-function menu.build(cfg, states, preferred, quitByHand, paused, unrouted)
+function menu.build(cfg, states, preferred, quitByHand, paused, unrouted, offline)
   states = states or {}
   local shown = menu.shown(states, unrouted)
   local items = {}
@@ -551,6 +552,15 @@ function menu.build(cfg, states, preferred, quitByHand, paused, unrouted)
   -- back, so it is the one row that cannot be missed.
   if paused then
     items[#items + 1] = pausedItem(menu.disconnectAll(cfg, states))
+    items[#items + 1] = { separator = true }
+  end
+
+  -- Above the connections, because it is the reason they are down and nothing
+  -- in their rows can say so: with no internet behind the network, every tunnel
+  -- reads as a client that is broken
+  -- ([ADR 0052](../../docs/adr/0052-the-menu-says-when-there-is-no-internet.md)).
+  if offline then
+    items[#items + 1] = { title = "⚠︎  " .. offline.title, tooltip = offline.detail, disabled = true }
     items[#items + 1] = { separator = true }
   end
 

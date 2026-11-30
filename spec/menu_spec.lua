@@ -581,6 +581,23 @@ describe("menu.build, disconnect everything", function()
     assert.equals("Autoconnect is paused, Always-on VPN still up. Resume", items[1].title)
     assert.same({ kind = "resumeAll" }, items[1].action)
   end)
+
+  it("says there is no internet above the connections it explains", function()
+    local offline = { title = "No internet on this network", detail = "nothing behind it answers" }
+    local items = menu.build(cfg({ plain }), { a = "disconnected" }, nil, nil, false, nil, offline)
+    assert.equals("⚠︎  No internet on this network", items[1].title)
+    assert.equals("nothing behind it answers", items[1].tooltip)
+    assert.is_true(items[1].disabled)
+    assert.is_true(items[2].separator)
+    assert.is_nil(find(menu.build(cfg({ plain }), { a = "disconnected" }), "⚠︎  No internet on this network"))
+  end)
+
+  it("keeps the way back above it while everything is off by request", function()
+    local offline = { title = "No internet on this network", detail = "nothing behind it answers" }
+    local items = menu.build(cfg({ plain }), { a = "disconnected" }, nil, nil, true, nil, offline)
+    assert.equals("VPNs are off. Turn them back on", items[1].title)
+    assert.equals("⚠︎  No internet on this network", items[3].title)
+  end)
 end)
 
 describe("menu.build, restarting the agent", function()
