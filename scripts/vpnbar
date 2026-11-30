@@ -1389,12 +1389,30 @@ resolves_at() {
 # network's own resolvers are asked directly: when they answer nothing either,
 # the fault is the network and the answer is `offline`. When they answer, or
 # cannot be found or asked, it stays `unresolved`.
+#
+# Only a resolver reached over the network itself counts. `dig @server` picks
+# the server, not the route to it: on a network whose resolver sits in 10/8, a
+# dead tunnel that left its `10` aggregate behind takes the question into that
+# tunnel, and a resolver that is fine reads as silent. Any resolver whose route
+# goes into a tunnel keeps the answer at `unresolved`, which is the fault on
+# this machine the doctor's tunnel section then names.
 uplink_verdict() {
-  local state servers
+  local state servers server netif
   state="$(uplink_state)"
   if [ "${state}" = unresolved ] && command -v dig >/dev/null 2>&1; then
     servers="$(network_resolvers | tr '\n' ' ')"
     servers="${servers% }"
+    for server in ${servers}; do
+      # `route get` exits non-zero when it finds nothing, and under pipefail
+      # that would end the script here instead of answering.
+      netif="$(route_to "${server}" | cut -d'|' -f3)" || netif=""
+      case "${netif}" in
+        utun* | "")
+          echo "${state}"
+          return 0
+          ;;
+      esac
+    done
     # shellcheck disable=SC2086
     if [ -n "${servers}" ] && ! resolves_at ${servers}; then
       state=offline
