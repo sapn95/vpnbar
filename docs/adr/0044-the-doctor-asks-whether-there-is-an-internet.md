@@ -1,6 +1,9 @@
 # 0044 — The doctor asks whether there is an internet
 
-**Status:** accepted, 2026-10-17.
+**Status:** accepted, 2026-10-17. Amended by
+[ADR 0052](0052-the-menu-says-when-there-is-no-internet.md): the menu asks the
+same question while a wanted tunnel is down, and a network whose own resolver
+answers nothing either is offline rather than a resolver fault.
 
 ## What happened
 

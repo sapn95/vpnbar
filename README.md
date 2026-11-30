@@ -479,6 +479,17 @@ goes to the endpoint macOS itself polls whenever a network changes, so it names
 nobody the machine was not already talking to, and each step gets three
 seconds.
 
+When nothing resolves, the network's own resolvers are asked directly. A router
+with no uplink usually stops resolving as well, so when the Wi-Fi's own resolver
+answers nothing either, the doctor reports the network as offline.
+
+The menu asks the same question with `vpnbar uplink`, but only while a tunnel is
+wanted and none is up, and at most every thirty seconds. Its answer goes in a
+row above the connections, such as "No internet on this network". A
+notification comes once per outage. The tunnels come back on their own once the
+network does, and no client needs a reset
+([ADR 0052](docs/adr/0052-the-menu-says-when-there-is-no-internet.md)).
+
 ## The probe
 
 A probe says "this VPN, and only this VPN, hands out an address in this range":
@@ -558,6 +569,7 @@ vpnbar app        # an icon in Launchpad and Spotlight that runs start
 vpnbar doctor     # what is wrong, including the route table and the extensions
 vpnbar clean      # remove the routes a dead tunnel left behind
 vpnbar local      # networks at home that stay out of every tunnel
+vpnbar uplink     # one word: is there an internet behind this network
 ```
 
 **Quit** in the menu stops the Spoon and leaves Hammerspoon running, which is

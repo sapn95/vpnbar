@@ -269,6 +269,9 @@ input="$(cat)"
 printf '%s\n' "${input}" >>"${NET_SCUTIL_CALLS}"
 case "${input}" in
   list) cat "${NET_SCUTIL_SERVICES}" ;;
+  "show State:/Network/Global/IPv4")
+    [ -n "${NET_SCUTIL_PRIMARY:-}" ] && printf '<dictionary> {\n  PrimaryService : %s\n}\n' "${NET_SCUTIL_PRIMARY}"
+    ;;
   "show State:/Network/Service/"*/DNS)
     service="${input#show State:/Network/Service/}"
     service="${service%/DNS}"
@@ -301,8 +304,12 @@ if [ -z "${server}" ]; then
   printf '%s\n' "${NET_NAME_RESOLVES}"
   exit "${NET_NAME_RESOLVES_STATUS:-0}"
 fi
+# A resolver that answers names an address, as `+short` prints one.
 for alive in ${NET_DNS_ALIVE:-}; do
-  [ "${alive}" = "${server}" ] && exit 0
+  if [ "${alive}" = "${server}" ]; then
+    printf '203.0.113.10\n'
+    exit 0
+  fi
 done
 exit 1
 EOF
@@ -1535,6 +1542,83 @@ stub_an_interface_route_aggregate() {
   [[ "$output" == *"no name could be looked up"* ]]
   [[ "$output" != *"nothing behind it does"* ]]
   [[ "$output" != *"Nothing on this machine is broken."* ]]
+}
+
+@test "doctor calls a network whose own resolver is silent offline, not a resolver fault" {
+  # 30.11.2026: a Wi-Fi with no uplink stopped resolving too, because its
+  # resolver forwards to the uplink it no longer had. Nothing on this machine
+  # was broken, and pointing at its resolvers sent the search the wrong way.
+  export NET_NAME_RESOLVES=""
+  export NET_SCUTIL_PRIMARY="WIFI-SERVICE"
+  printf 'WIFI-SERVICE|192.168.1.1\n' >"${NET_SCUTIL_SERVERS}"
+  export NET_DNS_ALIVE=""
+  run "${SCRIPT}" doctor
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"192.168.1.1 answers and nothing behind it does"* ]]
+  [[ "$output" != *"no name could be looked up"* ]]
+}
+
+@test "doctor keeps a resolver fault when the network's own resolver answers" {
+  export NET_NAME_RESOLVES=""
+  export NET_SCUTIL_PRIMARY="WIFI-SERVICE"
+  printf 'WIFI-SERVICE|192.168.1.1\n' >"${NET_SCUTIL_SERVERS}"
+  export NET_DNS_ALIVE="192.168.1.1"
+  run "${SCRIPT}" doctor
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no name could be looked up"* ]]
+  [[ "$output" != *"Nothing on this machine is broken."* ]]
+}
+
+@test "uplink says one word for a working network" {
+  run "${SCRIPT}" uplink
+  [ "$status" -eq 0 ]
+  [ "$output" = "reachable" ]
+}
+
+@test "uplink says offline for a network with nothing behind it" {
+  export NET_UPLINK_EXIT=7
+  run "${SCRIPT}" uplink
+  [ "$status" -eq 0 ]
+  [ "$output" = "offline" ]
+}
+
+@test "uplink says portal for a captive portal" {
+  export NET_UPLINK_BODY="<html><body>Please sign in to continue</body></html>"
+  run "${SCRIPT}" uplink
+  [ "$output" = "portal" ]
+}
+
+@test "uplink says nogateway with no default route" {
+  : >"${NET_ROUTES}"
+  run "${SCRIPT}" uplink
+  [ "$status" -eq 0 ]
+  [ "$output" = "nogateway" ]
+}
+
+@test "uplink says unresolved when only this machine cannot resolve" {
+  export NET_NAME_RESOLVES=""
+  export NET_SCUTIL_PRIMARY="WIFI-SERVICE"
+  printf 'WIFI-SERVICE|192.168.1.1\n' >"${NET_SCUTIL_SERVERS}"
+  export NET_DNS_ALIVE="192.168.1.1"
+  run "${SCRIPT}" uplink
+  [ "$output" = "unresolved" ]
+}
+
+@test "uplink says offline when the network's own resolver is silent too" {
+  export NET_NAME_RESOLVES=""
+  export NET_SCUTIL_PRIMARY="WIFI-SERVICE"
+  printf 'WIFI-SERVICE|192.168.1.1\n' >"${NET_SCUTIL_SERVERS}"
+  export NET_DNS_ALIVE=""
+  run "${SCRIPT}" uplink
+  [ "$output" = "offline" ]
+}
+
+@test "uplink keeps unresolved when the network's resolver is not known" {
+  # No primary service to ask: a question that could not be asked does not
+  # move the fault off this machine.
+  export NET_NAME_RESOLVES=""
+  run "${SCRIPT}" uplink
+  [ "$output" = "unresolved" ]
 }
 
 @test "doctor names a captive portal rather than calling it offline" {

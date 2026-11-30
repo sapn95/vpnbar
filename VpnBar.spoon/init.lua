@@ -29,6 +29,7 @@ local work = require("vpnbar.work")
 local awsui = require("vpnbar.awsui")
 local routes = require("vpnbar.routes")
 local statusitem = require("vpnbar.statusitem")
+local uplink = require("vpnbar.uplink")
 
 --- VpnBar.configPath
 --- Variable
@@ -1268,6 +1269,7 @@ function obj:refresh(options)
   local interfaces = require("vpnbar.parse").ifconfigInterfaces(runtime.ifconfig())
   local stranded, names = routes.stranded(routes.parse(runtime.routeTable()), interfaces)
   self:keepLocal(runtime)
+  self:askUplink(states)
   local offer = routes.offer(stranded, names, self.routeMemory, os.time())
 
   -- At most one connection is started per refresh, and only from this one
@@ -1898,6 +1900,78 @@ function obj:keepLocal(runtime)
   end
 end
 
+--- Ask whether there is an internet behind the network, while a tunnel is
+--- wanted and none is up, and say so when there is not.
+---
+--- The question is `vpnbar uplink`, the doctor's own, run as a task because it
+--- waits on `dig` and `curl` and the run loop must not. The answer goes into
+--- the menu at once and into a notification once per outage
+--- ([ADR 0052](../../docs/adr/0052-the-menu-says-when-there-is-no-internet.md)).
+--- @param states table map of id to state, as just read
+function obj:askUplink(states)
+  if not uplink.needed(self.config, states, self.preferred, self.paused) then
+    if self.uplinkMemory.state then
+      self.logger.i("uplink: a tunnel is up or none is wanted; forgetting " .. self.uplinkMemory.state)
+    end
+    uplink.forget(self.uplinkMemory)
+    -- A question still on its way belongs to the need that just ended.
+    self.uplinkRun = (self.uplinkRun or 0) + 1
+    self.uplinkRunning = false
+    return
+  end
+  local now = os.time()
+  if self.uplinkRunning then
+    if now - (self.uplinkStarted or 0) < uplink.STALE then
+      return
+    end
+    self.logger.w("uplink: the question has not been answered in half a minute; stopping it")
+    if self.uplinkTask then
+      pcall(function()
+        self.uplinkTask:terminate()
+      end)
+    end
+    self.uplinkRunning = false
+  end
+  if not uplink.due(self.uplinkMemory, now) then
+    return
+  end
+  local cli = self:cliPath()
+  if not cli then
+    return
+  end
+  self.uplinkMemory.at = now
+  self.uplinkRunning = true
+  self.uplinkStarted = now
+  -- Which question this is, so one given up on above, or one whose need has
+  -- ended, cannot write over the answer of the one after it.
+  self.uplinkRun = (self.uplinkRun or 0) + 1
+  local run = self.uplinkRun
+  local task = hs.task.new(cli, function(_, out)
+    if run ~= self.uplinkRun then
+      return
+    end
+    self.uplinkRunning = false
+    local answer = uplink.parse(out)
+    local news = uplink.record(self.uplinkMemory, answer, os.time())
+    if news == "back" then
+      self.logger.i("uplink: the internet answers again")
+    elseif answer and answer ~= "reachable" then
+      self.logger.i("uplink: " .. answer)
+    end
+    if news == "lost" then
+      local notice = uplink.notice(self.uplinkMemory)
+      if notice then
+        self:complain(notice.title .. ". " .. notice.short)
+      end
+    end
+  end, { "uplink" })
+  self.uplinkTask = task
+  if not task or not task:start() then
+    self.uplinkRunning = false
+    self.logger.w("uplink: could not ask")
+  end
+end
+
 --- Hand every connection back to autoconnect after **Disconnect everything**.
 ---
 --- Lifts the pause, the quit holds and the failure records together, so the
@@ -2256,6 +2330,10 @@ function obj:init()
   -- somebody turns the VPNs back on (ADR 0041). Not persisted: a restart of
   -- vpnbar is a fresh start, like the other session-only decisions.
   self.paused = false
+  -- The last answer to whether there is an internet behind the network, asked
+  -- only while a tunnel is wanted and none is up (ADR 0052). Not persisted: an
+  -- answer from before a restart says nothing about the network now.
+  self.uplinkMemory = {}
   -- What is running, so the mark can say so. Owned here, reasoned about in
   -- vpnbar/work.lua.
   self.work = work.new()
@@ -2299,7 +2377,15 @@ function obj:start()
     self:load()
     self:refreshSoon()
     return self:hammerspoonMenu(
-      menu.build(self.config, self.states, self.preferred, self.quitByHand, self.paused, self.unrouted)
+      menu.build(
+        self.config,
+        self.states,
+        self.preferred,
+        self.quitByHand,
+        self.paused,
+        self.unrouted,
+        uplink.notice(self.uplinkMemory)
+      )
     )
   end)
   -- Deferred, so the icon is in the bar before anything is read. Hammerspoon
