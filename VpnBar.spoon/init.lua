@@ -2472,6 +2472,18 @@ function obj:stop()
     self.wake:stop()
     self.wake = nil
   end
+  -- An uplink question still on its way must not notify after Quit, nor write
+  -- its answer into the next start's memory. The run is moved on first, so the
+  -- callback of the task being stopped finds itself out of date.
+  self.uplinkRun = (self.uplinkRun or 0) + 1
+  self.uplinkRunning = false
+  if self.uplinkTask then
+    pcall(function()
+      self.uplinkTask:terminate()
+    end)
+    self.uplinkTask = nil
+  end
+  uplink.forget(self.uplinkMemory or {})
   -- Anything already queued finds the mark idle and no menu bar to paint, which
   -- is what stops a read in flight from bringing the icon back.
   self.work = work.new()

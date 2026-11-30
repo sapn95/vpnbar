@@ -1551,6 +1551,7 @@ stub_an_interface_route_aggregate() {
   export NET_NAME_RESOLVES=""
   export NET_SCUTIL_PRIMARY="WIFI-SERVICE"
   printf 'WIFI-SERVICE|192.168.1.1\n' >"${NET_SCUTIL_SERVERS}"
+  printf '192.168.1.1|192.168.1.1|255.255.255.255||en0\n' >"${NET_ROUTE_GET}"
   export NET_DNS_ALIVE=""
   run "${SCRIPT}" doctor
   [ "$status" -eq 1 ]
@@ -1608,9 +1609,31 @@ stub_an_interface_route_aggregate() {
   export NET_NAME_RESOLVES=""
   export NET_SCUTIL_PRIMARY="WIFI-SERVICE"
   printf 'WIFI-SERVICE|192.168.1.1\n' >"${NET_SCUTIL_SERVERS}"
+  printf '192.168.1.1|192.168.1.1|255.255.255.255||en0\n' >"${NET_ROUTE_GET}"
   export NET_DNS_ALIVE=""
   run "${SCRIPT}" uplink
   [ "$output" = "offline" ]
+}
+
+@test "uplink keeps unresolved when the network's resolver is reached through a tunnel" {
+  # A dead tunnel's aggregate still covers the Wi-Fi's resolver: `dig @server`
+  # goes into the tunnel, so its silence says nothing about the network.
+  export NET_NAME_RESOLVES=""
+  export NET_SCUTIL_PRIMARY="WIFI-SERVICE"
+  printf 'WIFI-SERVICE|192.0.2.53\n' >"${NET_SCUTIL_SERVERS}"
+  printf '192.0.2.53|192.0.2.0|255.255.255.0|198.51.100.225|utun4\n' >"${NET_ROUTE_GET}"
+  export NET_DNS_ALIVE=""
+  run "${SCRIPT}" uplink
+  [ "$output" = "unresolved" ]
+}
+
+@test "uplink keeps unresolved when the route to the network's resolver is unknown" {
+  export NET_NAME_RESOLVES=""
+  export NET_SCUTIL_PRIMARY="WIFI-SERVICE"
+  printf 'WIFI-SERVICE|192.168.1.1\n' >"${NET_SCUTIL_SERVERS}"
+  export NET_DNS_ALIVE=""
+  run "${SCRIPT}" uplink
+  [ "$output" = "unresolved" ]
 }
 
 @test "uplink keeps unresolved when the network's resolver is not known" {
