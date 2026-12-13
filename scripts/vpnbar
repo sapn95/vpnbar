@@ -1011,8 +1011,13 @@ ${routes}
 EOF
 
   local left
-  left="$(stale_routes | wc -l | tr -d ' ')"
   echo
+  # stale_routes finds nothing when ifconfig is silent, which is not "clean".
+  if ! tunnel_interfaces_live >/dev/null; then
+    echo "ifconfig gave no answer, so what is left is not known."
+    return 1
+  fi
+  left="$(stale_routes | wc -l | tr -d ' ')"
   if [ "${left}" = "0" ]; then
     echo "The route table is clean."
   else

@@ -54,8 +54,12 @@ Smaller ones, each with a comment where it lives:
 - A failed `close` of the new config no longer goes on to the rename.
 - A Connect from the menu is recorded as a click. The planner waits one
   cooldown before pressing Connect itself, on the state from before the click.
-  A click is not a failure, so the fallback is not pressed on the next pass,
-  and it does not make the tunnel autoconnect's to take down again.
+  A click is a fresh try and clears the failures before it, the way handing a
+  client back does, so neither the fallback on the next pass nor a fifteen
+  minute backoff follows it. It does not make the tunnel autoconnect's to take
+  down again.
+- A `vpnbar` command that is not found is looked up again after five minutes,
+  not on every refresh: the lookup runs a login shell on the run loop.
 - A helper or uplink task that is stopped for taking too long gets a new run
   number, so its late callback cannot act as the current run.
 - The GlobalProtect panel is closed again even when what runs inside it raises.
@@ -64,7 +68,6 @@ Smaller ones, each with a comment where it lives:
 - `aws-vpn-client.sh disconnect <row>` fails when it could not press the row
   and the row does not offer Connect either. `force` fails when the app would
   not close.
-- A missing `vpnbar` command is looked up again rather than remembered.
 
 ## Not changed
 

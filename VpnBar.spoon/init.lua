@@ -873,12 +873,18 @@ function obj:cliPath()
   if self.cli ~= nil then
     return self.cli
   end
+  -- A lookup that found nothing is asked again, but not on every tick: it runs
+  -- a login shell on the run loop, and `askUplink` asks on every refresh while
+  -- no tunnel is up. Kept for good, as it used to be, a `brew install` made
+  -- after the menu started was never seen until Hammerspoon restarted.
+  local now = os.time()
+  if self.cliMissedAt and now - self.cliMissedAt < 300 then
+    return nil
+  end
   local found = hs.execute("command -v vpnbar", true)
   found = found and found:gsub("%s+$", "") or ""
-  -- Only a path is kept. A lookup that found nothing is asked again next time:
-  -- kept, it held until Hammerspoon restarted, and a `brew install` made after
-  -- the menu started was never seen.
   self.cli = found ~= "" and found or nil
+  self.cliMissedAt = self.cli == nil and now or nil
   return self.cli
 end
 

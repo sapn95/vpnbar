@@ -89,15 +89,21 @@ end
 --- Record a Connect somebody clicked.
 ---
 --- It holds the planner back for one cooldown, so it does not press Connect a
---- second time on the state from before the click. It is not a failure: the
---- count stays, so the fallback does not get its turn ten seconds later. And it
---- is not autoconnect's tunnel: `started` goes false, so the cleanup that takes
---- down a stand-in autoconnect started leaves this one alone (ADR 0015).
+--- second time on the state from before the click.
+---
+--- The failures before it are cleared, the way `resume` clears them: a click
+--- is a fresh try. Kept, they made the stand-in due on the next pass, ten
+--- seconds after somebody asked for this one, and a long backoff they had
+--- earned held the planner back for up to fifteen minutes after the click.
+---
+--- And it is not autoconnect's tunnel: `started` goes false, so the cleanup
+--- that takes down a stand-in autoconnect started leaves this one alone
+--- ([ADR 0015](../../docs/adr/0015-one-at-a-time-is-a-setting-not-a-rule.md)).
 --- @param memory table
 --- @param id string
 --- @param now number
 function autoconnect.clicked(memory, id, now)
-  memory[id] = { attempts = attemptsFor(memory, id), lastTry = now, started = false, clicked = true }
+  memory[id] = { attempts = 0, lastTry = now, started = false }
 end
 
 --- Forget a connection's history. Called when it comes up, and when something
@@ -815,14 +821,7 @@ function autoconnect.plan(cfg, states, memory, now, context)
           -- rather than after a failure that will never be recorded. Everywhere
           -- else the threshold stands: one real attempt first.
           local exhausted = not mayStart or attempts >= autoconnect.ATTEMPTS_BEFORE_FALLBACK
-          -- A Connect somebody clicked gets its minute before the stand-in is
-          -- pressed, whatever failed before it. The count is kept for the
-          -- backoff, and on its own it would make the stand-in due at once.
-          local clickedLately = memory[profile.id] ~= nil
-            and memory[profile.id].clicked == true
-            and last ~= nil
-            and (now - last) < autoconnect.COOLDOWN
-          if wantsFallback and exhausted and not clickedLately then
+          if wantsFallback and exhausted then
             local fallback = store.get(cfg, profile.fallback)
             local fallbackState = states[profile.fallback] or "unknown"
             -- Down, not merely "not up". `unknown` means nobody could read it,
