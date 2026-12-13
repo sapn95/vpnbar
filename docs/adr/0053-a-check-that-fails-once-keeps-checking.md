@@ -34,8 +34,10 @@ looked, it had scrolled out.
 ## Decision
 
 The repeating timers are made with `continueOnError` set: the ten-second check
-and the pulse that animates the icon. A refresh that raises does nothing that
-pass, and the next one runs ten seconds later.
+and the pulse that animates the icon. A refresh that raises stops where it
+raised, and the next one runs ten seconds later. What it did before the error
+stays done: an autoconnect attempt it had already recorded still holds its
+cooldown.
 
 Every timed refresh goes through `work.guarded`. It runs the body under
 `xpcall` with a traceback and passes the error to a reporter instead of raising
@@ -56,10 +58,12 @@ that needs the Spoon, on exactly the setups the README describes.
 ## Consequences
 
 - A refresh that raises no longer turns autoconnect off for the rest of the
-  session. It costs one pass.
+  session. It costs that pass, and the cooldown of any attempt it recorded
+  before the error.
 - A refresh that raises every time is now an error on the console every ten
-  seconds rather than a single one. That is noisier and easier to find, and the
-  tunnel is still reconnected on wakes and unlocks.
+  seconds rather than a single one. That is noisier and easier to find. Wakes
+  and unlocks run the same refresh, so they do not reconnect the tunnel in that
+  case either.
 - The pulse could stop the same way. A stopped pulse left `self.pulse` set, so
   the icon would never have been animated again in that session.
 - The cause of the original error is still unknown. The traceback is there for
