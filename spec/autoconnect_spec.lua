@@ -184,6 +184,15 @@ describe("autoconnect, the fallback", function()
     )
   end)
 
+  it("gives a clicked Connect its minute even after an earlier failure", function()
+    local memory = afterAttempts(1, 0)
+    autoconnect.clicked(memory, "aws", 1000)
+    assert.is_nil(autoconnect.plan(config(), { aws = "disconnected", alt = "disconnected" }, memory, 1010))
+    assert.is_not_nil(
+      autoconnect.plan(config(), { aws = "disconnected", alt = "disconnected" }, memory, 1000 + autoconnect.COOLDOWN)
+    )
+  end)
+
   it("reaches for the fallback after a single failure", function()
     local plan =
       autoconnect.plan(config(), { aws = "disconnected", alt = "disconnected" }, afterAttempts(1, 1000), 1000)
