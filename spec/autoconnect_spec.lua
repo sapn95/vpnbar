@@ -172,6 +172,18 @@ describe("autoconnect, the fallback", function()
   -- inside the gap the failure bought. `at = 1000` with `now = 1000` is the
   -- wanted connection mid-cooldown, which is the only moment a fallback is the
   -- right answer: while the preferred one is ready, the preferred one is asked.
+  it("waits after a clicked Connect, and does not reach for the fallback", function()
+    -- A click is not a failure. Counted as one, the stand-in was pressed on the
+    -- next pass, ten seconds after somebody asked for the wanted one.
+    local memory = {}
+    autoconnect.clicked(memory, "aws", 1000)
+    assert.is_nil(autoconnect.plan(config(), { aws = "disconnected", alt = "disconnected" }, memory, 1010))
+    assert.same(
+      { id = "aws", verb = "connect", reason = "wanted" },
+      autoconnect.plan(config(), { aws = "disconnected", alt = "disconnected" }, memory, 1000 + autoconnect.COOLDOWN)
+    )
+  end)
+
   it("reaches for the fallback after a single failure", function()
     local plan =
       autoconnect.plan(config(), { aws = "disconnected", alt = "disconnected" }, afterAttempts(1, 1000), 1000)
@@ -358,6 +370,14 @@ describe("autoconnect, two tunnels to the same place", function()
   it("leaves a tunnel it did not start alone", function()
     -- Opened by hand: not this function's to close.
     assert.is_nil(autoconnect.plan(config(), { aws = "connected", alt = "connected" }, {}, 1000))
+  end)
+
+  it("leaves a stand-in somebody clicked Connect on alone", function()
+    -- The click is recorded so the planner does not press a second Connect, and
+    -- that record used to say autoconnect had started it.
+    local memory = bothUp()
+    autoconnect.clicked(memory, "alt", 900)
+    assert.is_nil(autoconnect.plan(config(), { aws = "connected", alt = "connected" }, memory, 1000))
   end)
 
   it("never takes down a protected stand-in", function()

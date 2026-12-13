@@ -42,7 +42,14 @@ EOF
   cat >"${STUB}/osascript" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${STUB_OSASCRIPT}"
-[ -n "${STUB_OSASCRIPT_ANSWER:-}" ] && printf '%s\n' "${STUB_OSASCRIPT_ANSWER}"
+# The row script answers only for the verb it is asked about (`- <row> <verb>
+# click|look`); everything else gets the plain answer, such as a window count.
+case "${3:-}" in
+  Disconnect) answer="${STUB_ROW_DISCONNECT:-}" ;;
+  Connect) answer="${STUB_ROW_CONNECT:-}" ;;
+  *) answer="${STUB_OSASCRIPT_ANSWER:-}" ;;
+esac
+[ -n "${answer}" ] && printf '%s\n' "${answer}"
 exit "${STUB_OSASCRIPT_EXIT:-0}"
 EOF
 
@@ -179,23 +186,32 @@ password_file() {
 
 @test "disconnect of a named row succeeds when the row's Disconnect is pressed" {
   export STUB_NC_LISTENING=0
-  export STUB_OSASCRIPT_ANSWER="Disconnect"
+  export STUB_OSASCRIPT_ANSWER=1
+  export STUB_ROW_DISCONNECT="Disconnect Connected"
   run "${SCRIPT}" disconnect work
   [ "${status}" -eq 0 ]
+  grep -q -- '- work Disconnect click' "${STUB_OSASCRIPT}"
 }
 
 @test "disconnect of a named row that offers Connect is already done" {
   export STUB_NC_LISTENING=0
-  export STUB_OSASCRIPT_ANSWER="Connect"
+  export STUB_OSASCRIPT_ANSWER=1
+  export STUB_ROW_DISCONNECT="not found"
+  export STUB_ROW_CONNECT="Connect Ready to connect"
   run "${SCRIPT}" disconnect work
   [ "${status}" -eq 0 ]
+  # Looked at, never clicked: a disconnect must not connect anything.
+  grep -q -- '- work Connect look' "${STUB_OSASCRIPT}"
+  ! grep -q -- '- work Connect click' "${STUB_OSASCRIPT}"
 }
 
 @test "disconnect fails when the named row could not be pressed" {
   # Client v6 listens on nothing, so "no session is running" was a guess, and
   # it reported a tunnel that stayed up as disconnected.
   export STUB_NC_LISTENING=0
-  export STUB_OSASCRIPT_ANSWER="no row"
+  export STUB_OSASCRIPT_ANSWER=1
+  export STUB_ROW_DISCONNECT="not found"
+  export STUB_ROW_CONNECT="not found"
   run "${SCRIPT}" disconnect work
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"could not press Disconnect on the row called work"* ]]

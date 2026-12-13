@@ -1526,13 +1526,7 @@ function obj:editProfile(id)
   end
   -- Replaced rather than merged: what came back is the whole profile, and a
   -- field the user emptied is a field they meant to empty.
-  local without, removeErr = store.remove(self.config, id)
-  if not without then
-    self:complain(removeErr)
-    return
-  end
-  local added, addErr = store.add(without, profile)
-  if self:apply(added, addErr) then
+  if self:apply(store.replace(self.config, id, profile)) then
     self:refresh()
   end
 end
@@ -2173,12 +2167,14 @@ function obj:dispatch(action)
       -- Somebody asking for a connection is somebody asking for its client back.
       self:resume(action.id)
       -- And for it to be running: started first if it is not (ADR 0051).
-      -- Remembered as an attempt, the way Switch to does it: the timer reads the
-      -- state from before the click for a few more seconds, and without the
-      -- record the planner pressed Connect a second time on top of this one.
+      -- Recorded, because the timer reads the state from before the click for a
+      -- few more seconds, and without a record the planner pressed Connect a
+      -- second time on top of this one. Recorded as a click, not as
+      -- autoconnect's own attempt: that would make the fallback due on the
+      -- next pass and would let the stand-in cleanup take this tunnel down.
       local function press()
         self:act(action.id, "connect")
-        autoconnect.remember(self.attempts, action.id, os.time())
+        autoconnect.clicked(self.attempts, action.id, os.time())
       end
       if not self:startClient(action.id, press) then
         press()

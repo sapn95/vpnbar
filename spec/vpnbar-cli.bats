@@ -92,6 +92,15 @@ EOF
   : >"${NET_ROUTE_CALLS}"
   cat >"${STUB}/ifconfig" <<'EOF'
 #!/usr/bin/env bash
+# NET_IFCONFIG_LATER is what every read after the first one sees: a tunnel
+# that comes up while the command is running.
+if [ -n "${NET_IFCONFIG_LATER:-}" ]; then
+  if [ -e "${NET_IFCONFIG_LATER}.read" ]; then
+    cat "${NET_IFCONFIG_LATER}"
+    exit 0
+  fi
+  : >"${NET_IFCONFIG_LATER}.read"
+fi
 cat "${NET_IFCONFIG}"
 EOF
   cat >"${STUB}/netstat" <<'EOF'
@@ -1083,6 +1092,29 @@ stub_one_dead_tunnel() {
   run "${SCRIPT}" clean --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"No routes point at a tunnel that is down."* ]]
+}
+
+@test "clean keeps the routes of a tunnel that came up after the list was read" {
+  stub_one_dead_tunnel
+  export NET_IFCONFIG_LATER="${TMP}/ifconfig-later"
+  {
+    printf '%s\n' 'utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380'
+    printf '%s\n' 'utun1: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380'
+  } >"${NET_IFCONFIG_LATER}"
+  run "${SCRIPT}" clean --stranded --yes
+  [[ "$output" == *"3 route(s) point at a tunnel that is down"* ]]
+  [[ "$output" == *"its tunnel is up now"* ]]
+  ! grep -q delete "${NET_ROUTE_CALLS}"
+}
+
+@test "clean keeps every route when ifconfig stops answering before the delete" {
+  stub_one_dead_tunnel
+  export NET_IFCONFIG_LATER="${TMP}/ifconfig-later"
+  : >"${NET_IFCONFIG_LATER}"
+  run "${SCRIPT}" clean --stranded --yes
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ifconfig gave no answer"* ]]
+  ! grep -q delete "${NET_ROUTE_CALLS}"
 }
 
 @test "clean --stranded stops after the routes of tunnels that are down" {
