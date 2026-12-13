@@ -132,14 +132,19 @@ local function isAddress(value)
   return true
 end
 
---- An IPv4 block as `a.b.c.d/n`: the only spelling `parse.inCidr` reads. Any
---- other spelling used to pass here and then match nothing, so the probe read
---- the connection as down for good.
+--- An IPv4 block in a spelling `parse.inCidr` reads: `a.b.c.d/n`, spaces
+--- around the parts allowed, or one address alone, which it reads as `/32`.
+--- Any other spelling used to pass here and then match nothing, so the probe
+--- read the connection as down for good. Exactly what that reader accepts, and
+--- no less: a file that worked must not be refused on the next load.
 local function isCidr(value)
   if type(value) ~= "string" then
     return false
   end
-  local address, bits = value:match("^([%d.]+)/(%d+)$")
+  local address, bits = value:match("^%s*([%d.]+)%s*/%s*(%d+)%s*$")
+  if not address then
+    address, bits = value:match("^%s*([%d.]+)%s*$"), "32"
+  end
   return address ~= nil and isAddress(address) and tonumber(bits) <= 32
 end
 
@@ -151,7 +156,7 @@ local function validateProbe(probe)
     return false, "probe must be an object"
   end
   if not isCidr(probe.cidr) then
-    return false, "probe.cidr must be an IPv4 block such as 10.0.0.0/8"
+    return false, "probe.cidr must be an IPv4 block such as 10.0.0.0/8, or one address"
   end
   if probe.interface ~= nil and not isNonEmptyString(probe.interface) then
     return false, "probe.interface must be an interface name prefix"
@@ -449,9 +454,12 @@ function store.replace(cfg, id, profile)
   end
   local next_ = copy(cfg)
   next_.profiles[index] = candidate
+  -- Every other connection follows the new id. The candidate itself does not:
+  -- its own fallback to the old id would turn into a fallback to itself, which
+  -- the next read refuses. Left alone, it names nothing and is refused below.
   if candidate.id ~= id then
     for _, other in ipairs(next_.profiles) do
-      if other.fallback == id then
+      if other ~= candidate and other.fallback == id then
         other.fallback = candidate.id
       end
     end
@@ -501,7 +509,7 @@ function store.update(cfg, id, patch)
   -- refused the whole file.
   if merged.id ~= id then
     for _, other in ipairs(next_.profiles) do
-      if other.fallback == id then
+      if other ~= merged and other.fallback == id then
         other.fallback = merged.id
       end
     end

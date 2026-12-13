@@ -113,7 +113,7 @@ end)
 describe("store.validate, a probe's block", function()
   it("refuses a block parse.inCidr cannot read", function()
     -- Accepted before, then matched nothing, so the probe read down for good.
-    for _, cidr in ipairs({ "10.0.0.0/33", "10.0.0/8", "fe80::/10", "10.0.0.0", "192.0.2.300/24" }) do
+    for _, cidr in ipairs({ "10.0.0.0/33", "10.0.0/8", "fe80::/10", "192.0.2.300/24", "192.0.2.300", "" }) do
       local ok, err = store.validate(scutilProfile({ probe = { cidr = cidr } }))
       assert.is_false(ok, cidr)
       assert.matches("probe.cidr", err)
@@ -123,6 +123,15 @@ describe("store.validate, a probe's block", function()
   it("accepts an IPv4 block", function()
     assert.is_true((store.validate(scutilProfile({ probe = { cidr = "198.51.100.0/24" } }))))
     assert.is_true((store.validate(scutilProfile({ probe = { cidr = "0.0.0.0/0" } }))))
+  end)
+
+  it("accepts every spelling parse.inCidr reads", function()
+    -- A file that worked must still load: refused, the menu would be empty.
+    local parse = require("vpnbar.parse")
+    for _, cidr in ipairs({ "198.51.100.0 / 24", " 198.51.100.0/24 ", "198.51.100.7" }) do
+      assert.is_true((store.validate(scutilProfile({ probe = { cidr = cidr } }))), cidr)
+      assert.is_true(parse.inCidr(cidr, "198.51.100.7"), cidr)
+    end
   end)
 
   it("names every backend it accepts when it refuses one", function()
@@ -411,6 +420,18 @@ describe("store, autoconnect and fallback", function()
     assert.equals("B, edited", next_.profiles[2].name)
     assert.equals(cfg.profiles[2].order, next_.profiles[2].order)
     assert.is_truthy(store.normalise(next_))
+  end)
+
+  it("refuses an edit whose new id would make it its own fallback", function()
+    -- Its fallback to the old id is not redirected to itself; it names nothing.
+    local cfg = assert(store.normalise(pair({ fallback = "b" })))
+    local edited = { id = "c", name = "C", backend = "scutil", service = "b", fallback = "b" }
+    local replaced, err = store.replace(cfg, "b", edited)
+    assert.is_nil(replaced)
+    assert.matches("is not a connection in this file", err)
+    local updated, updateErr = store.update(cfg, "b", { id = "c", fallback = "b" })
+    assert.is_nil(updated)
+    assert.matches("is not a connection in this file", updateErr)
   end)
 
   it("follows a connection that gets a new id in the edit form", function()

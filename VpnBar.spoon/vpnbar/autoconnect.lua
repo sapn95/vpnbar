@@ -97,7 +97,7 @@ end
 --- @param id string
 --- @param now number
 function autoconnect.clicked(memory, id, now)
-  memory[id] = { attempts = attemptsFor(memory, id), lastTry = now, started = false }
+  memory[id] = { attempts = attemptsFor(memory, id), lastTry = now, started = false, clicked = true }
 end
 
 --- Forget a connection's history. Called when it comes up, and when something
@@ -815,7 +815,14 @@ function autoconnect.plan(cfg, states, memory, now, context)
           -- rather than after a failure that will never be recorded. Everywhere
           -- else the threshold stands: one real attempt first.
           local exhausted = not mayStart or attempts >= autoconnect.ATTEMPTS_BEFORE_FALLBACK
-          if wantsFallback and exhausted then
+          -- A Connect somebody clicked gets its minute before the stand-in is
+          -- pressed, whatever failed before it. The count is kept for the
+          -- backoff, and on its own it would make the stand-in due at once.
+          local clickedLately = memory[profile.id] ~= nil
+            and memory[profile.id].clicked == true
+            and last ~= nil
+            and (now - last) < autoconnect.COOLDOWN
+          if wantsFallback and exhausted and not clickedLately then
             local fallback = store.get(cfg, profile.fallback)
             local fallbackState = states[profile.fallback] or "unknown"
             -- Down, not merely "not up". `unknown` means nobody could read it,
