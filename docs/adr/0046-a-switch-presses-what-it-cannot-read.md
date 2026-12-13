@@ -6,11 +6,11 @@ everything autoconnect does on its own.
 
 ## What happened
 
-He pressed *Switch to AWS VPN (sbb)* and nothing happened, for the third time
+He pressed *Switch to AWS VPN (work)* and nothing happened, for the third time
 in two weeks. The log of his own click says it in two lines:
 
     09:49:14  switch: aws is preferred until restart
-    09:49:15  AWS VPN (sbb): AWS VPN Client offers no Connect right now
+    09:49:15  AWS VPN (work): AWS VPN Client offers no Connect right now
 
 And then nothing, for the whole ten minutes a switch is supposed to keep
 asking. `switchTo` presses once by itself, which is the press that failed. Every
@@ -38,7 +38,7 @@ Two changes, and the second is the one that matters.
 
 **The reader learns the line.** `[poll] Profile disconnected: <name>`, named the
 same way the connected line is, because another profile going down says nothing
-about this one. His `sbb` reads `login` again instead of `unknown`.
+about this one. His `work` reads `login` again instead of `unknown`.
 
 **A switch presses a state nobody could read.** `unknown` stays untouchable for
 everything autoconnect does on its own, for the reason ADR 0013 gives: pressing

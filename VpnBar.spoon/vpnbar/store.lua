@@ -132,6 +132,17 @@ local function isAddress(value)
   return true
 end
 
+--- An IPv4 block as `a.b.c.d/n`: the only spelling `parse.inCidr` reads. Any
+--- other spelling used to pass here and then match nothing, so the probe read
+--- the connection as down for good.
+local function isCidr(value)
+  if type(value) ~= "string" then
+    return false
+  end
+  local address, bits = value:match("^([%d.]+)/(%d+)$")
+  return address ~= nil and isAddress(address) and tonumber(bits) <= 32
+end
+
 local function validateProbe(probe)
   if probe == nil then
     return true
@@ -139,8 +150,8 @@ local function validateProbe(probe)
   if type(probe) ~= "table" then
     return false, "probe must be an object"
   end
-  if not isNonEmptyString(probe.cidr) then
-    return false, "probe.cidr must be a CIDR string such as 10.0.0.0/8"
+  if not isCidr(probe.cidr) then
+    return false, "probe.cidr must be an IPv4 block such as 10.0.0.0/8"
   end
   if probe.interface ~= nil and not isNonEmptyString(probe.interface) then
     return false, "probe.interface must be an interface name prefix"
@@ -168,7 +179,8 @@ function store.validate(profile)
     return false, "name must not be empty"
   end
   if not BACKENDS[profile.backend] then
-    return false, ("backend must be one of globalprotect, scutil, shell (got %s)"):format(tostring(profile.backend))
+    return false,
+      ("backend must be one of globalprotect, awsvpn, scutil, shell (got %s)"):format(tostring(profile.backend))
   end
   if profile.order ~= nil and type(profile.order) ~= "number" then
     return false, "order must be a number"
@@ -289,6 +301,12 @@ function store.normalise(raw)
   if raw.profiles ~= nil and type(raw.profiles) ~= "table" then
     return nil, "profiles must be an array"
   end
+  -- An object decodes to a table as well, and `ipairs` finds nothing in it: the
+  -- file read as a valid config with no connections, and the next save wrote
+  -- that emptiness over it.
+  if raw.profiles ~= nil and next(raw.profiles) ~= nil and #raw.profiles == 0 then
+    return nil, "profiles must be an array"
+  end
 
   if raw.settings ~= nil and type(raw.settings) ~= "table" then
     return nil, "settings must be an object"
@@ -391,6 +409,9 @@ function store.add(cfg, profile)
   if store.get(cfg, candidate.id) then
     return nil, ("a connection with the id %q already exists"):format(candidate.id)
   end
+  if candidate.fallback and not store.get(cfg, candidate.fallback) then
+    return nil, ("fallback %q is not a connection in this file"):format(candidate.fallback)
+  end
   local next_ = copy(cfg)
   next_.profiles[#next_.profiles + 1] = candidate
   return next_
@@ -430,6 +451,19 @@ function store.update(cfg, id, patch)
   if merged.id ~= id and store.get(cfg, merged.id) then
     return nil, ("a connection with the id %q already exists"):format(merged.id)
   end
+  -- The file is only accepted with every fallback naming a connection in it
+  -- (`normalise`). An edit that broke that was saved anyway, and the next read
+  -- refused the whole file.
+  if merged.id ~= id then
+    for _, other in ipairs(next_.profiles) do
+      if other.fallback == id then
+        other.fallback = merged.id
+      end
+    end
+  end
+  if merged.fallback and not store.get(next_, merged.fallback) then
+    return nil, ("fallback %q is not a connection in this file"):format(merged.fallback)
+  end
   return next_
 end
 
@@ -443,6 +477,13 @@ function store.remove(cfg, id)
   end
   local next_ = copy(cfg)
   table.remove(next_.profiles, index)
+  -- A connection that fell back to this one falls back to nothing now, rather
+  -- than to an id the next read of the file refuses.
+  for _, other in ipairs(next_.profiles) do
+    if other.fallback == id then
+      other.fallback = nil
+    end
+  end
   return next_
 end
 

@@ -9,9 +9,9 @@
 --- The shape it describes was measured on the live client, not assumed
 --- ([ADR 0032](../../docs/adr/0032-the-aws-client-is-driven-by-keyboard.md)):
 ---
----     static  "Status:"                    static  "sbb"
+---     static  "Status:"                    static  "work"
 ---     static  "Ready to connect"           static  "Connected"
----     button  "sbb_full"   <- chooser      button  "Disconnect"
+---     button  "work_full"  <- chooser      button  "Disconnect"
 ---     button  "Connect"                    button  "Other actions"
 ---
 --- The left column is how a connection is started: one chooser naming the
@@ -51,8 +51,8 @@ end
 
 --- The words the client adds to the name of whatever the chooser has focused.
 ---
---- Measured on the live chooser: the entry nothing is pointing at reads `sbb`,
---- and the same entry with the focus on it reads `sbb not selected`. The web
+--- Measured on the live chooser: the entry nothing is pointing at reads `work`,
+--- and the same entry with the focus on it reads `work not selected`. The web
 --- view writes an option's `aria-selected` into the name it hands the
 --- accessibility API, and it does so for the focused option only. The committed
 --- entry, which is the selected one, carries no suffix at all when the focus is
@@ -60,7 +60,7 @@ end
 ---
 --- So the one entry a walk has to read by name is the one entry whose name the
 --- client rewrites, and every walk downwards ended in `would not move its
---- chooser to sbb`: the name came back lengthened, no entry of the list matched
+--- chooser to work`: the name came back lengthened, no entry of the list matched
 --- it any more, and the step count fell to nothing
 --- ([ADR 0032](../../docs/adr/0032-the-aws-client-is-driven-by-keyboard.md)).
 awsui.FOCUS_SUFFIX = " not selected"
@@ -146,8 +146,8 @@ end
 --- The Connect button, and the chooser that says what it will connect.
 ---
 --- Found by their order rather than by their names, because the chooser is
---- titled after whichever profile is selected: a client sitting on `sbb_full`
---- has a button called `sbb_full`, which no rule about names could tell from
+--- titled after whichever profile is selected: a client sitting on `work_full`
+--- has a button called `work_full`, which no rule about names could tell from
 --- the profile of the same name in the list of live connections. What does not
 --- move is that the chooser is the button immediately before Connect.
 --- @param nodes table

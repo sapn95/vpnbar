@@ -847,6 +847,17 @@ SH
 
 # The process is in the table before ipc is listening, so waiting on pgrep
 # alone returns early and the first real request comes back empty.
+@test "stop says Hammerspoon did not answer when its command line fails" {
+  # Under pipefail a failing hs used to end the script at the assignment, so a
+  # bare `vpnbar stop` exited without a word.
+  export VPNBAR_HS="${TMP}/failing-hs"
+  printf '#!/usr/bin/env bash\nexit 3\n' >"${TMP}/failing-hs"
+  chmod +x "${TMP}/failing-hs"
+  run "${SCRIPT}" stop
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"no answer from Hammerspoon"* ]]
+}
+
 @test "start waits for the command line, not just for the process" {
   export STUB_PGREP_EXIT=0
   export VPNBAR_HS="${TMP}/quiet-hs"
@@ -1045,6 +1056,46 @@ stub_one_dead_tunnel() {
   # like the cable being pulled out.
   [[ "$output" != *"172.16.0.0"* ]]
   [[ "$output" != *"192.168.1.1"* ]]
+}
+
+@test "clean counts a tunnel that ifconfig no longer lists as down" {
+  # The Spoon reads it that way (routes.isDown). This read only the tunnels that
+  # lacked UP, found nothing for a destroyed one, and the menu then logged the
+  # routes it had offered to clean as removed.
+  printf '%s\n' 'inet 10                 198.51.100.225     UGSc                utun9' >>"${NET_ROUTES}"
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"route -n delete -inet -net 10 198.51.100.225"* ]]
+}
+
+@test "clean counts a tunnel that is up but not running as down" {
+  printf '%s\n' 'utun5: flags=8011<UP,POINTOPOINT,MULTICAST> mtu 1380' >>"${NET_IFCONFIG}"
+  printf '%s\n' 'inet 10                 198.51.100.225     UGSc                utun5' >>"${NET_ROUTES}"
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"route -n delete -inet -net 10 198.51.100.225"* ]]
+}
+
+@test "clean takes no route for stranded when ifconfig answers nothing" {
+  # With no listing every tunnel would read as down, and the next step deletes.
+  stub_one_dead_tunnel
+  : >"${NET_IFCONFIG}"
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No routes point at a tunnel that is down."* ]]
+}
+
+@test "clean --stranded stops after the routes of tunnels that are down" {
+  # The menu's dialog runs this as root and asked about nothing else.
+  stub_one_dead_tunnel
+  run "${SCRIPT}" clean --stranded --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"route -n delete -inet -net 10 198.51.100.225"* ]]
+  [[ "$output" != *"resolver"* ]]
+  [[ "$output" != *"private address space"* ]]
+  run "${SCRIPT}" clean --nonsense
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--stranded"* ]]
 }
 
 @test "clean tells a host route from a net route, and a link gateway from an address" {
@@ -2162,6 +2213,19 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"added 192.168.0.0/24"* ]]
   [ ! -d "$(dirname "${VPNBAR_LOCAL_FILE}")/.apply.lock" ]
+}
+
+@test "local remove gives the lock back when the helper cannot answer" {
+  # A copy of the script with no helper beside it. Under pipefail the status
+  # read used to end the script with the lock still held.
+  list_home '192.168.0.0/24 192.168.1.1'
+  mkdir -p "${TMP}/lonely"
+  cp "${SCRIPT}" "${TMP}/lonely/vpnbar"
+  run "${TMP}/lonely/vpnbar" local remove 192.168.0.0/24
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"nothing was changed"* ]]
+  [ ! -d "$(dirname "${VPNBAR_LOCAL_FILE}")/.apply.lock" ]
+  grep -q '^192.168.0.0/24' "${VPNBAR_LOCAL_FILE}"
 }
 
 @test "local remove keeps the network listed when its route cannot go" {

@@ -9,9 +9,9 @@ already replaced.
 
 Measured on the running client, not remembered:
 
-    static  "Status:"                    static  "sbb"
+    static  "Status:"                    static  "work"
     static  "Ready to connect"           static  "Connected"
-    button  "sbb_full"                   button  "Disconnect"
+    button  "work_full"                  button  "Disconnect"
     button  "Connect"                    button  "Other actions"
 
 The left column starts a connection: one chooser naming the profile that will
@@ -67,7 +67,7 @@ way three times before it was understood: the first Down moved the focus to the
 wanted profile, the read still found the committed one first in tree order and
 reported it, a second Down was pressed, the list wraps, and the focus was back
 on the committed profile when the final check ran. `AWS VPN Client would not
-move its chooser to sbb`, every time, at 1 s. A walk upwards to the first entry
+move its chooser to work`, every time, at 1 s. A walk upwards to the first entry
 passed, which is why the measurement did not catch it.
 
 `awsui.highlighted` reads the focus first now and the committed entry only when
@@ -76,12 +76,12 @@ reads rather than reading once after a fixed pause.
 
 ## The name the focused entry carries, added 2026-10-16
 
-The marks were half of it. `AWS VPN Client would not move its chooser to sbb`
+The marks were half of it. `AWS VPN Client would not move its chooser to work`
 went on failing at 1 s, every planner tick for days, and the measurement says
 why:
 
-    item 2, nothing pointing at it   AXValue = "sbb"
-    item 2, with the focus on it     AXValue = "sbb not selected"
+    item 2, nothing pointing at it   AXValue = "work"
+    item 2, with the focus on it     AXValue = "work not selected"
 
 The web view writes an option's `aria-selected` into the name it hands the
 accessibility API, and it does so for the option that has focus only. The
@@ -91,7 +91,7 @@ somewhere.
 
 The one entry a walk has to read by name is therefore the one entry whose name
 the client rewrites. The first Down landed on the wanted profile every time. The
-read came back `sbb not selected`, no entry of the list matched that, the step
+read came back `work not selected`, no entry of the list matched that, the step
 count fell to nothing, the loop broke out, and the final check reported a
 chooser that had in fact moved.
 
@@ -164,7 +164,7 @@ button is the same kind of control as the one whose menu opened on `return`.
 - **Keeping `AXPress` with a click as a fallback.** Two mechanisms where the
   first never works is one mechanism and a decoration.
 - **Reading the chooser by name.** It is titled after whatever is selected, so
-  a client sitting on `sbb_full` has a button called `sbb_full`, which no rule
+  a client sitting on `work_full` has a button called `work_full`, which no rule
   about names could tell apart from the profile of that name in the list of
   live connections. Its position in front of Connect does not move.
 - **Pressing Connect without checking first.** A profile that is already up

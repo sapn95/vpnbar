@@ -13,7 +13,7 @@ VPN Client was not running. The console shows the whole of it:
 
 ```text
 10:18:15  switch: aws is preferred until restart
-10:18:15  AWS VPN (sbb): AWS VPN Client is not running
+10:18:15  AWS VPN (work): AWS VPN Client is not running
 ```
 
 Then nothing. The switch pressed Connect once, and that press had no window to

@@ -150,12 +150,6 @@ local function isUp(state)
   return state == "connected" or state == "connecting"
 end
 
--- Down, whether or not a person is needed to bring it back. What a protected
--- row may offer turns on this and not on the one word "disconnected".
-local function isDown(state)
-  return state == "disconnected" or state == "login"
-end
-
 --- Everything a **Disconnect everything** would actually take down, in the order
 --- the config lists it.
 ---
@@ -410,8 +404,11 @@ local function repairItem(profile)
   }
 end
 
+-- Connecting offers Disconnect as well: the README's "working, click to
+-- disconnect anyway". A handshake that hangs is exactly the one somebody wants
+-- to stop, and a second Connect on top of it stopped nothing.
 local function toggleAction(state)
-  if state == "connected" then
+  if state == "connected" or state == "connecting" then
     return "disconnect"
   end
   return "connect"
@@ -585,11 +582,13 @@ function menu.build(cfg, states, preferred, quitByHand, paused, unrouted, offlin
     -- to bring it back.
     local note = unroutedNote(profile, shown[profile.id], unrouted) .. standingDownNote(profile, quitByHand)
     local face = shown[profile.id] or state
-    if profile.protected and not isDown(state) then
+    if profile.protected and isUp(state) then
       -- Protected means protected from being brought *down*: an always-on
       -- corporate VPN is a policy, and a menu item that would breach it is
       -- worse than no menu item. Up or on its way up, there is nothing this
-      -- row may do, so it only reports.
+      -- row may do, so it only reports. A state nobody could read is not up:
+      -- that row offers Connect like a down one, because connecting is always
+      -- allowed, and it used to offer nothing at all.
       items[#items + 1] = {
         title = ("%s  %s"):format(menu.glyph(face), profile.name),
         tooltip = ("%s — %s, protected from disconnecting"):format(profile.name, menu.label(face)) .. note,
