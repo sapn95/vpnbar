@@ -427,7 +427,7 @@ start_by_reloading() {
     per=$(( remaining < 5 ? remaining : 5 ))
     [ "${per}" -gt 0 ] || break
     if hammerspoon_answers "${per}" \
-      && [ "$(run_with_timeout "${per}" "${hs_bin}" -A -c 'return tostring(_G.vpnbar and _G.vpnbar.running)' 2>/dev/null | tail -1)" = "true" ]; then
+      && [ "$(run_with_timeout "${per}" "${hs_bin}" -A -c 'local v = _G.vpnbar or (spoon and spoon.VpnBar); return tostring(v and v.running)' 2>/dev/null | tail -1)" = "true" ]; then
       echo "started, by reloading Hammerspoon"
       return 0
     fi
@@ -466,8 +466,15 @@ start_in_place() {
   # "VpnBar"; the modules it requires sit under "vpnbar.*". The first version
   # of this dropped only the lowercase ones and would have gone on running the
   # old init.lua with fresh modules underneath it.
+  #
+  # The running Spoon is looked for under spoon.VpnBar as well. The line this
+  # script tells people to add, LOAD_LINE, sets no global: only hs.loadSpoon's
+  # own spoon.VpnBar. Asking for _G.vpnbar alone read such a Spoon as not
+  # running, so stop did nothing, start loaded a second copy beside it with two
+  # timers, and the doctor skipped every check that needs the Spoon.
   ask_hammerspoon '
-    if _G.vpnbar and _G.vpnbar.running then return "already running" end
+    local running = _G.vpnbar or (spoon and spoon.VpnBar)
+    if running and running.running then return "already running" end
     for name in pairs(package.loaded) do
       if name == "VpnBar" or name == "vpnbar" or name:sub(1, 7) == "vpnbar." then package.loaded[name] = nil end
     end
@@ -481,8 +488,9 @@ start_in_place() {
 
 cmd_stop() {
   ask_hammerspoon '
-    if not (_G.vpnbar and _G.vpnbar.running) then return "not running" end
-    _G.vpnbar:stop()
+    local v = _G.vpnbar or (spoon and spoon.VpnBar)
+    if not (v and v.running) then return "not running" end
+    v:stop()
     return "stopped"
   '
 }
@@ -1493,7 +1501,7 @@ cmd_doctor() {
   # Hammerspoon takes seconds to answer each one.
   local frame="" hs_bin="" bartender=""
   if hs_bin="$(find_hs)"; then
-    frame="$(run_with_timeout 6 "${hs_bin}" -A -c 'local v = _G.vpnbar; local m = v and v.menubar; if not m then return "none" end local f = m:frame(); local t = v.timer; return string.format("%d %d %d %s", f.x, f.w, f.h, (t and t:running()) and "ticks" or "stopped")' 2>/dev/null | tail -1 || true)"
+    frame="$(run_with_timeout 6 "${hs_bin}" -A -c 'local v = _G.vpnbar or (spoon and spoon.VpnBar); local m = v and v.menubar; if not m then return "none" end local f = m:frame(); local t = v.timer; return string.format("%d %d %d %s", f.x, f.w, f.h, (t and t:running()) and "ticks" or "stopped")' 2>/dev/null | tail -1 || true)"
   fi
   # The timer is what brings a dropped tunnel back. Hammerspoon stops a timer
   # for good the first time its callback raises, and on 13.12.2026 this one had

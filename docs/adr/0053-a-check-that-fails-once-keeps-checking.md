@@ -48,6 +48,11 @@ that reads the icon's frame. A stopped timer is a failure, with `vpnbar restart`
 as the fix. An answer without the word comes from a Spoon too old to report it,
 and the doctor then says nothing about the timer.
 
+The command line finds the running Spoon under `spoon.VpnBar` as well as
+`_G.vpnbar`. The line it tells people to add to `init.lua` sets no global, so
+asking for `_G.vpnbar` alone would have skipped this check, and every other one
+that needs the Spoon, on exactly the setups the README describes.
+
 ## Consequences
 
 - A refresh that raises no longer turns autoconnect off for the rest of the

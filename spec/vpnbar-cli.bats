@@ -446,6 +446,20 @@ loads_it() {
   [[ "${output}" != *"timer"* ]]
 }
 
+@test "the Spoon is looked for where hs.loadSpoon puts it, not only in _G.vpnbar" {
+  # LOAD_LINE sets no global. Asking for _G.vpnbar alone read a Spoon loaded
+  # that way as not running: stop did nothing and the doctor checked nothing.
+  "${SCRIPT}" link
+  loads_it
+  run "${SCRIPT}" doctor
+  grep -q 'spoon.VpnBar' "${STUB_HS_CALLS}"
+  : >"${STUB_HS_CALLS}"
+  export STUB_HS_ANSWER="stopped"
+  run "${SCRIPT}" stop
+  [ "${status}" -eq 0 ]
+  grep -q 'spoon.VpnBar' "${STUB_HS_CALLS}"
+}
+
 @test "doctor names the menu bar manager when the icon is off-screen" {
   "${SCRIPT}" link
   loads_it
