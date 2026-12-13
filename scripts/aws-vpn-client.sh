@@ -417,7 +417,11 @@ cmd_disconnect() {
     answer="$(row_script | osascript - "${wanted}" Disconnect click 2>/dev/null || true)"
     case "${answer}" in
       Disconnect*) return 0 ;;
-      # The row offers Connect: that profile is down already.
+    esac
+    # The script answers only for the verb it was asked about. A row that
+    # offers Connect instead is down already: looked at, not clicked.
+    answer="$(row_script | osascript - "${wanted}" Connect look 2>/dev/null || true)"
+    case "${answer}" in
       Connect*) return 0 ;;
     esac
     clicked="no"

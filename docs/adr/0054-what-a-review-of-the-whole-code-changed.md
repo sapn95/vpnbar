@@ -22,11 +22,15 @@ down.
 is live only when it is UP and RUNNING. One that `ifconfig` no longer lists is
 down. Before, the menu could offer to clean up after a destroyed tunnel, the
 command found nothing, and the menu logged the routes as removed. An
-`ifconfig` that answers nothing is not taken to mean every tunnel is down.
+`ifconfig` that answers nothing is not taken to mean every tunnel is down. Each
+route is checked again just before it is deleted, so a tunnel that came up
+after the list, or during the confirmation, keeps its routes.
 
 **Every edit leaves a file the next read accepts.** Removing a connection
 clears the fallbacks that named it, renaming one follows it, and adding or
-editing a fallback to a connection that is not there is refused. Before, such
+editing a fallback to a connection that is not there is refused. The edit form
+replaces a profile in place. It used to remove and add it, which would now
+have cleared every fallback that named it. Before, such
 an edit was saved, and the next read refused the whole file.
 
 **A file that was not read is not written.** When the config cannot be read,
@@ -48,15 +52,18 @@ Smaller ones, each with a comment where it lives:
 - The administrator prompt quotes the application name, so a `"` in the config
   cannot end the prompt and continue as AppleScript running as root.
 - A failed `close` of the new config no longer goes on to the rename.
-- A Connect from the menu is remembered as an attempt, like *Switch to*, so the
-  planner does not press a second one on the state from before the click.
+- A Connect from the menu is recorded as a click. The planner waits one
+  cooldown before pressing Connect itself, on the state from before the click.
+  A click is not a failure, so the fallback is not pressed on the next pass,
+  and it does not make the tunnel autoconnect's to take down again.
 - A helper or uplink task that is stopped for taking too long gets a new run
   number, so its late callback cannot act as the current run.
 - The GlobalProtect panel is closed again even when what runs inside it raises.
 - `vpnbar stop` says Hammerspoon did not answer instead of exiting silently.
 - `vpnbar local remove` gives its lock back when the helper cannot be read.
-- `aws-vpn-client.sh disconnect <row>` fails when it could not press the row,
-  and `force` fails when the app would not close.
+- `aws-vpn-client.sh disconnect <row>` fails when it could not press the row
+  and the row does not offer Connect either. `force` fails when the app would
+  not close.
 - A missing `vpnbar` command is looked up again rather than remembered.
 
 ## Not changed

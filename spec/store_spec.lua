@@ -401,6 +401,42 @@ describe("store, autoconnect and fallback", function()
     assert.is_truthy(store.normalise(next_))
   end)
 
+  it("keeps a fallback to a connection that is edited", function()
+    -- The edit form replaces the whole profile. It used to do that as remove
+    -- and add, and the remove cleared every fallback that named it.
+    local cfg = assert(store.normalise(pair({ fallback = "b" })))
+    local edited = { id = "b", name = "B, edited", backend = "scutil", service = "b2" }
+    local next_ = assert(store.replace(cfg, "b", edited))
+    assert.equals("b", next_.profiles[1].fallback)
+    assert.equals("B, edited", next_.profiles[2].name)
+    assert.equals(cfg.profiles[2].order, next_.profiles[2].order)
+    assert.is_truthy(store.normalise(next_))
+  end)
+
+  it("follows a connection that gets a new id in the edit form", function()
+    local cfg = assert(store.normalise(pair({ fallback = "b" })))
+    local next_ = assert(store.replace(cfg, "b", { id = "c", name = "C", backend = "scutil", service = "b" }))
+    assert.equals("c", next_.profiles[1].fallback)
+    assert.is_truthy(store.normalise(next_))
+  end)
+
+  it("refuses an edit that takes another connection's id or names no fallback", function()
+    local cfg = assert(store.normalise(pair()))
+    local taken, takenErr = store.replace(cfg, "b", { id = "a", name = "A", backend = "scutil", service = "b" })
+    assert.is_nil(taken)
+    assert.matches("already exists", takenErr)
+    local ghost, ghostErr =
+      store.replace(cfg, "b", { id = "b", name = "B", backend = "scutil", service = "b", fallback = "ghost" })
+    assert.is_nil(ghost)
+    assert.matches("is not a connection in this file", ghostErr)
+    local missing, missingErr =
+      store.replace(cfg, "nope", { id = "nope", name = "N", backend = "scutil", service = "n" })
+    assert.is_nil(missing)
+    assert.matches("no connection", missingErr)
+    local invalid = store.replace(cfg, "b", { id = "b", name = "B", backend = "bogus" })
+    assert.is_nil(invalid)
+  end)
+
   it("follows a connection that is renamed", function()
     local cfg = assert(store.normalise(pair({ fallback = "b" })))
     local next_ = assert(store.update(cfg, "b", { id = "c" }))

@@ -86,6 +86,20 @@ function autoconnect.remember(memory, id, now)
   memory[id] = { attempts = attemptsFor(memory, id) + 1, lastTry = now, started = true }
 end
 
+--- Record a Connect somebody clicked.
+---
+--- It holds the planner back for one cooldown, so it does not press Connect a
+--- second time on the state from before the click. It is not a failure: the
+--- count stays, so the fallback does not get its turn ten seconds later. And it
+--- is not autoconnect's tunnel: `started` goes false, so the cleanup that takes
+--- down a stand-in autoconnect started leaves this one alone (ADR 0015).
+--- @param memory table
+--- @param id string
+--- @param now number
+function autoconnect.clicked(memory, id, now)
+  memory[id] = { attempts = attemptsFor(memory, id), lastTry = now, started = false }
+end
+
 --- Forget a connection's history. Called when it comes up, and when something
 --- happened that makes the old failures meaningless: a wake, a new network.
 --- @param memory table

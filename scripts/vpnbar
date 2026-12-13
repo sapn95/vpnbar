@@ -985,6 +985,21 @@ EOF
   sudo -v || true
   while IFS='|' read -r family destination gateway flags netif; do
     [ -n "${family}" ] || continue
+    # Read again for every route: a tunnel can come up between the list and
+    # this delete, after a confirmation by many seconds, and its fresh routes
+    # look exactly like the stale ones. No answer keeps the route.
+    local live_now
+    if ! live_now="$(tunnel_interfaces_live)"; then
+      printf '  kept  %s %s (ifconfig gave no answer)\n' "${destination}" "${netif}"
+      failures=$((failures + 1))
+      continue
+    fi
+    case " $(printf '%s' "${live_now}" | tr '\n' ' ') " in
+      *" ${netif} "*)
+        printf '  kept  %s %s (its tunnel is up now)\n' "${destination}" "${netif}"
+        continue
+        ;;
+    esac
     if route_delete "${family}" "${destination}" "${gateway}" "${flags}" "${netif}" >/dev/null 2>&1; then
       printf '  gone  %s %s\n' "${destination}" "${netif}"
     else

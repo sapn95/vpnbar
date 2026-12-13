@@ -388,12 +388,10 @@ function store.get(cfg, id)
   return nil, nil
 end
 
---- @param cfg table
---- @param profile table
---- @return table|nil cfg, string|nil err
-function store.add(cfg, profile)
+-- A profile as it is stored: the fields a form may leave out, filled in.
+local function filled(profile, order)
   local candidate = copy(profile)
-  candidate.order = candidate.order or (#(cfg.profiles or {}) + 1) * 10
+  candidate.order = candidate.order or order
   candidate.hidden = candidate.hidden or false
   candidate.protected = candidate.protected or false
   candidate.autoconnect = candidate.autoconnect or false
@@ -402,6 +400,14 @@ function store.add(cfg, profile)
   elseif candidate.backend == "awsvpn" then
     candidate.app = candidate.app or "AWS VPN Client"
   end
+  return candidate
+end
+
+--- @param cfg table
+--- @param profile table
+--- @return table|nil cfg, string|nil err
+function store.add(cfg, profile)
+  local candidate = filled(profile, (#(cfg.profiles or {}) + 1) * 10)
   local ok, err = store.validate(candidate)
   if not ok then
     return nil, err
@@ -414,6 +420,45 @@ function store.add(cfg, profile)
   end
   local next_ = copy(cfg)
   next_.profiles[#next_.profiles + 1] = candidate
+  return next_
+end
+
+--- Put a whole new profile in the place of an old one.
+---
+--- What the edit form hands back is the whole profile, and a field emptied
+--- there is a field meant to be empty, so nothing is merged. The edit used to
+--- be `remove` and then `add`, and the remove cleared every fallback that named
+--- this connection. Here those keep pointing at it, under its new id if it got
+--- one, and it keeps its place in the menu.
+--- @param cfg table
+--- @param id string
+--- @param profile table
+--- @return table|nil cfg, string|nil err
+function store.replace(cfg, id, profile)
+  local existing, index = store.get(cfg, id)
+  if not index then
+    return nil, ("no connection with the id %q"):format(tostring(id))
+  end
+  local candidate = filled(profile, existing.order)
+  local ok, err = store.validate(candidate)
+  if not ok then
+    return nil, err
+  end
+  if candidate.id ~= id and store.get(cfg, candidate.id) then
+    return nil, ("a connection with the id %q already exists"):format(candidate.id)
+  end
+  local next_ = copy(cfg)
+  next_.profiles[index] = candidate
+  if candidate.id ~= id then
+    for _, other in ipairs(next_.profiles) do
+      if other.fallback == id then
+        other.fallback = candidate.id
+      end
+    end
+  end
+  if candidate.fallback and not store.get(next_, candidate.fallback) then
+    return nil, ("fallback %q is not a connection in this file"):format(candidate.fallback)
+  end
   return next_
 end
 
