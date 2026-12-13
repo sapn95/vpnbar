@@ -88,8 +88,9 @@ function globalprotect.disconnect(profile, runtime)
 end
 
 -- Seconds given to the agent to go away by itself, and to settle once it is
--- gone. Both are spent inside one blocking `exec`, which is why the caller runs
--- this off the run loop like every other press.
+-- gone. Both are spent inside one blocking `exec`, on Hammerspoon's run loop:
+-- `act` defers the press with `hs.timer.doAfter(0, …)`, which lets the icon
+-- draw first but still runs on the same thread, so the menu waits for it.
 --- Seconds between asking an app to quit and insisting, and between insisting
 --- and opening it again.
 backends.APP_QUIT_GRACE = 2

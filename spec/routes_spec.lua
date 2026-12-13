@@ -188,7 +188,7 @@ default            192.168.1.1        UGScg                 en0
 10.9.9.30          10.11.12.13        UGHS                utun4
 10.11.12.13/32     127.0.0.1          UGSc                  lo0
 192.168.1          link#14            UCS                   en0      !
-192.168.1.1        de:73:31:b:a3:b6   UHLWIir               en0   1191
+192.168.1.1        0:0:5e:0:53:b6     UHLWIir               en0   1191
 ]]
 
 --- The same machine a minute later, once the tunnel had its aggregate.

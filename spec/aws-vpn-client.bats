@@ -42,6 +42,8 @@ EOF
   cat >"${STUB}/osascript" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${STUB_OSASCRIPT}"
+[ -n "${STUB_OSASCRIPT_ANSWER:-}" ] && printf '%s\n' "${STUB_OSASCRIPT_ANSWER}"
+exit "${STUB_OSASCRIPT_EXIT:-0}"
 EOF
 
   # Whether the client's window process is there. Version 6 keeps no management
@@ -173,6 +175,38 @@ password_file() {
   [ "${status}" -eq 0 ]
   [ ! -s "${STUB_SENT}" ]
   grep -q 'quit' "${STUB_OSASCRIPT}"
+}
+
+@test "disconnect of a named row succeeds when the row's Disconnect is pressed" {
+  export STUB_NC_LISTENING=0
+  export STUB_OSASCRIPT_ANSWER="Disconnect"
+  run "${SCRIPT}" disconnect work
+  [ "${status}" -eq 0 ]
+}
+
+@test "disconnect of a named row that offers Connect is already done" {
+  export STUB_NC_LISTENING=0
+  export STUB_OSASCRIPT_ANSWER="Connect"
+  run "${SCRIPT}" disconnect work
+  [ "${status}" -eq 0 ]
+}
+
+@test "disconnect fails when the named row could not be pressed" {
+  # Client v6 listens on nothing, so "no session is running" was a guess, and
+  # it reported a tunnel that stayed up as disconnected.
+  export STUB_NC_LISTENING=0
+  export STUB_OSASCRIPT_ANSWER="no row"
+  run "${SCRIPT}" disconnect work
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not press Disconnect on the row called work"* ]]
+}
+
+@test "force fails when the app would not close" {
+  export STUB_NC_LISTENING=0
+  export STUB_OSASCRIPT_EXIT=1
+  run "${SCRIPT}" force
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not close"* ]]
 }
 
 @test "disconnect never closes the app" {

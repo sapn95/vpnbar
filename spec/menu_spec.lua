@@ -70,6 +70,13 @@ describe("menu.build", function()
     assert.matches("^●", items[3].title)
   end)
 
+  it("offers disconnect for a connection on its way up", function()
+    -- The README's "working, click to disconnect anyway": a second Connect on a
+    -- handshake that hangs stopped nothing.
+    local items = menu.build(config("a"), { a = "connecting" })
+    assert.same({ kind = "disconnect", id = "a" }, items[1].action)
+  end)
+
   it("offers connect for a state it could not read", function()
     local items = menu.build(config("a"), {})
     assert.equals("connect", items[1].action.kind)
@@ -284,6 +291,14 @@ describe("menu.build, protected profiles", function()
     local item = menu.build(protected(), { gp = "disconnected" })[1]
     assert.same({ kind = "connect", id = "gp" }, item.action)
     assert.matches("protected once it is up", item.tooltip)
+  end)
+
+  it("offers to bring it back when nobody could read its state", function()
+    -- Not up is not up: connecting is always allowed, and this row used to be
+    -- disabled with "protected from disconnecting" on it.
+    local item = menu.build(protected(), { gp = "unknown" })[1]
+    assert.same({ kind = "connect", id = "gp" }, item.action)
+    assert.is_nil(item.disabled)
   end)
 
   it("never offers to disconnect it, in any state", function()

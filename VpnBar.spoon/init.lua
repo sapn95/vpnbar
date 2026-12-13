@@ -83,10 +83,13 @@ local function writeAtomically(path, contents)
     return false, err
   end
   local ok, writeErr = file:write(contents)
-  file:close()
-  if not ok then
+  -- The close is where a full disk shows: the write only filled a buffer. A
+  -- close that failed used to go on to the rename and put a truncated file in
+  -- place of a good one.
+  local closed, closeErr = file:close()
+  if not ok or not closed then
     os.remove(temporary)
-    return false, writeErr
+    return false, writeErr or closeErr
   end
   return os.rename(temporary, path)
 end
@@ -100,9 +103,11 @@ function obj:load()
     -- config that was fine.
     if hs.fs.attributes(self.configPath) then
       self:complain("The config file cannot be read — leaving it alone.")
+      self.loadRefused = true
       self.config = self.config or store.empty()
       return self.config
     end
+    self.loadRefused = false
     self.config = self.config or store.empty()
     return self.config
   end
@@ -111,20 +116,30 @@ function obj:load()
   local decoded = hs.json.decode(contents)
   if decoded == nil and contents:match("%S") then
     self:complain("The config file is not valid JSON — leaving it alone.")
+    self.loadRefused = true
     self.config = self.config or store.empty()
     return self.config
   end
   local config, err = store.normalise(decoded)
   if not config then
     self:complain("Config rejected: " .. err)
+    self.loadRefused = true
     self.config = self.config or store.empty()
     return self.config
   end
+  self.loadRefused = false
   self.config = config
   return config
 end
 
 function obj:save(config)
+  -- "Leaving it alone" has to hold for the next edit too. With the file
+  -- refused, `self.config` is empty or an older copy, and the first Add or Move
+  -- wrote that over the connections that were in it.
+  if self.loadRefused then
+    self:complain("The config file was not read, so it is not written either. Fix it or move it away first.")
+    return false
+  end
   local ok, err = writeAtomically(self.configPath, hs.json.encode(config, true))
   if not ok then
     self:complain("Could not write the config: " .. tostring(err))
@@ -289,9 +304,17 @@ local function withPanel(appName, body)
     hs.timer.usleep(100000)
   end
 
+  -- Under a pcall, so the panel is closed again whatever the body does. A body
+  -- that raised used to skip the press below and leave the panel open over
+  -- whatever somebody was working in, with the focus on it.
   local result, bodyErr
   if window then
-    result, bodyErr = body(window)
+    local called, value, valueErr = pcall(body, window)
+    if called then
+      result, bodyErr = value, valueErr
+    else
+      bodyErr = tostring(value)
+    end
   else
     bodyErr = "the " .. appName .. " panel did not open"
   end
@@ -317,11 +340,6 @@ local function panelState(appName)
   return state or "unknown"
 end
 
---- Make sure an app has a window to look at, opening it if it has none.
----
---- The AWS client keeps running without one, and with no window its
---- accessibility tree is empty — which is what made an earlier version of this
---- project conclude it had none at all.
 --- The first thing in a list of windows that is actually a window.
 ---
 --- A client with no window open still answers `AXWindows` with one entry, and
@@ -666,10 +684,13 @@ local function panelPress(appName, verbs)
           end
           hs.timer.usleep(100000)
         end
-        if not target then
-          -- Addressed to the agent. Sent to nowhere in particular, this went
-          -- to whatever had the keyboard, which by now was somebody's editor.
-          hs.eventtap.keyStroke({}, "escape", 0, runningApp(appName))
+        -- Addressed to the agent. Sent to nowhere in particular, this went to
+        -- whatever had the keyboard, which by now was somebody's editor. An
+        -- agent that has gone gets no Escape at all: a nil application posts
+        -- it system-wide, which is the same thing.
+        local agent = runningApp(appName)
+        if not target and agent then
+          hs.eventtap.keyStroke({}, "escape", 0, agent)
         end
       end
     end
@@ -850,12 +871,15 @@ end
 --- and remembered, because the answer does not change while the Spoon is loaded.
 function obj:cliPath()
   if self.cli ~= nil then
-    return self.cli ~= false and self.cli or nil
+    return self.cli
   end
   local found = hs.execute("command -v vpnbar", true)
   found = found and found:gsub("%s+$", "") or ""
-  self.cli = found ~= "" and found or false
-  return self.cli ~= false and self.cli or nil
+  -- Only a path is kept. A lookup that found nothing is asked again next time:
+  -- kept, it held until Hammerspoon restarted, and a `brew install` made after
+  -- the menu started was never seen.
+  self.cli = found ~= "" and found or nil
+  return self.cli
 end
 
 --- Offer to sweep up the routes a dead tunnel left behind, and do it.
@@ -920,8 +944,6 @@ function obj:markFile()
   return self.mark ~= false and self.mark or nil
 end
 
---- Ask a question with vpnbar's own icon on it, and say which button was taken.
---- @return string|nil the button, or nil when the dialog could not be shown
 --- Run one AppleScript without holding the run loop, and hand the result on.
 ---
 --- `hs.osascript.applescript` blocks until the script returns, and a dialog
@@ -999,7 +1021,11 @@ function obj:askAboutCleanup(offer)
       -- rather than a command; AppleScript then sees that whole command as a
       -- double-quoted string, where a backslash and a double quote are what need
       -- escaping.
-      local command = backends.shellQuote(cli) .. " clean --yes"
+      --
+      -- `--stranded`, because that is all the dialog asked about. A plain
+      -- `clean` goes on to take the private aggregates off tunnels that are up
+      -- and to drop resolvers, none of which the person agreed to here.
+      local command = backends.shellQuote(cli) .. " clean --stranded --yes"
       local template = "do shell script %s with administrator privileges"
         .. ' with prompt "vpnbar is removing %d route(s) that point at a tunnel which is down."'
       local script = template:format(appleQuoted(command), offer.count)
@@ -1539,6 +1565,10 @@ end
 function obj:importFromScutil()
   local parse = require("vpnbar.parse")
   local services = parse.scutilList(hs.execute("/usr/sbin/scutil --nc list"))
+  if #services == 0 then
+    hs.alert.show("scutil lists no VPN services on this Mac")
+    return
+  end
   local config, added = store.import(self.config, services)
   if #added == 0 then
     hs.alert.show("Nothing new — every service is already in the menu")
@@ -1738,9 +1768,12 @@ function obj:repairService(id)
       self:refreshSoon(nil, 3)
       return
     end
-    local template = "do shell script %s with administrator privileges"
-      .. ' with prompt "vpnbar is restarting the service behind %s."'
-    runScript(template:format(appleQuoted(command), app), function(started, out)
+    -- The prompt is quoted like the command. `app` comes from the config, and a
+    -- double quote in it used to end the prompt string and carry on as
+    -- AppleScript, inside a script that runs as root.
+    local prompt = ("vpnbar is restarting the service behind %s."):format(app)
+    local template = "do shell script %s with administrator privileges with prompt %s"
+    runScript(template:format(appleQuoted(command), appleQuoted(prompt)), function(started, out)
       if not started then
         self.logger.w("service restart did not run: " .. tostring(out))
         return
@@ -1756,7 +1789,8 @@ end
 ---
 --- The list comes from `menu.disconnectAll`, the same call the menu item used to
 --- name them, so the confirmation and what happens cannot disagree. Protected
---- connections are not in it and are not asked about.
+--- connections are in it too, and the confirmation names them
+--- ([ADR 0041](../../docs/adr/0041-everything-means-everything.md)).
 function obj:disconnectAll()
   local plan = menu.disconnectAll(self.config, self.states)
   if #plan == 0 then
@@ -1851,6 +1885,10 @@ function obj:keepLocal(runtime)
       end)
     end
     self.localRunning = false
+    -- A new run number now, not only when the next run starts. The killed task
+    -- still calls back, and a return below that starts nothing left it holding
+    -- the current number, free to act as if it were the live run.
+    self.localRun = (self.localRun or 0) + 1
   end
   if not hs.fs.attributes(routes.LOCAL_FILE) or not hs.fs.attributes(routes.LOCAL_HELPER) then
     return
@@ -1940,6 +1978,8 @@ function obj:askUplink(states)
       end)
     end
     self.uplinkRunning = false
+    -- The killed task still calls back; see `keepLocal`.
+    self.uplinkRun = (self.uplinkRun or 0) + 1
   end
   if not uplink.due(self.uplinkMemory, now) then
     return
@@ -2133,10 +2173,15 @@ function obj:dispatch(action)
       -- Somebody asking for a connection is somebody asking for its client back.
       self:resume(action.id)
       -- And for it to be running: started first if it is not (ADR 0051).
-      if not self:startClient(action.id, function()
+      -- Remembered as an attempt, the way Switch to does it: the timer reads the
+      -- state from before the click for a few more seconds, and without the
+      -- record the planner pressed Connect a second time on top of this one.
+      local function press()
         self:act(action.id, "connect")
-      end) then
-        self:act(action.id, "connect")
+        autoconnect.remember(self.attempts, action.id, os.time())
+      end
+      if not self:startClient(action.id, press) then
+        press()
       end
     end,
     resume = function()
@@ -2232,7 +2277,9 @@ function obj:dispatch(action)
     end,
     reveal = function()
       ensureDirectory(self.configPath)
-      if not io.open(self.configPath, "r") then
+      -- Only a file that is not there is written. One that is there but cannot
+      -- be opened is the person's to look at, not this menu's to replace.
+      if not hs.fs.attributes(self.configPath) then
         self:save(self.config)
       end
       hs.execute(("/usr/bin/open -t %s"):format(backends.shellQuote(self.configPath)))

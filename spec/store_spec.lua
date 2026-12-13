@@ -96,6 +96,41 @@ describe("store.validate", function()
   end)
 end)
 
+describe("store.normalise, the shape of the file", function()
+  it("refuses profiles written as an object", function()
+    -- It decodes to a table too, and ipairs finds nothing in it: the file read
+    -- as no connections, and the next save wrote that over it.
+    local cfg, err = store.normalise({ profiles = { work = scutilProfile() } })
+    assert.is_nil(cfg)
+    assert.matches("profiles must be an array", err)
+  end)
+
+  it("accepts an empty list of profiles", function()
+    assert.is_truthy(store.normalise({ profiles = {} }))
+  end)
+end)
+
+describe("store.validate, a probe's block", function()
+  it("refuses a block parse.inCidr cannot read", function()
+    -- Accepted before, then matched nothing, so the probe read down for good.
+    for _, cidr in ipairs({ "10.0.0.0/33", "10.0.0/8", "fe80::/10", "10.0.0.0", "192.0.2.300/24" }) do
+      local ok, err = store.validate(scutilProfile({ probe = { cidr = cidr } }))
+      assert.is_false(ok, cidr)
+      assert.matches("probe.cidr", err)
+    end
+  end)
+
+  it("accepts an IPv4 block", function()
+    assert.is_true((store.validate(scutilProfile({ probe = { cidr = "198.51.100.0/24" } }))))
+    assert.is_true((store.validate(scutilProfile({ probe = { cidr = "0.0.0.0/0" } }))))
+  end)
+
+  it("names every backend it accepts when it refuses one", function()
+    local _, err = store.validate(scutilProfile({ backend = "nope" }))
+    assert.matches("awsvpn", err)
+  end)
+end)
+
 describe("store.normalise", function()
   it("turns nothing into an empty config", function()
     assert.same(store.empty(), store.normalise(nil))
@@ -355,6 +390,36 @@ describe("store, autoconnect and fallback", function()
 
   it("rejects an autoconnect that is not a boolean", function()
     assert.is_false((store.validate({ id = "a", name = "A", backend = "scutil", service = "a", autoconnect = "yes" })))
+  end)
+
+  -- Every edit has to leave a file the next read accepts: `normalise` refuses
+  -- the whole file for one fallback that names nothing.
+  it("clears a fallback to a connection that is removed", function()
+    local cfg = assert(store.normalise(pair({ fallback = "b" })))
+    local next_ = assert(store.remove(cfg, "b"))
+    assert.is_nil(next_.profiles[1].fallback)
+    assert.is_truthy(store.normalise(next_))
+  end)
+
+  it("follows a connection that is renamed", function()
+    local cfg = assert(store.normalise(pair({ fallback = "b" })))
+    local next_ = assert(store.update(cfg, "b", { id = "c" }))
+    assert.equals("c", next_.profiles[1].fallback)
+    assert.is_truthy(store.normalise(next_))
+  end)
+
+  it("refuses to add a fallback that names nothing in the file", function()
+    local cfg = assert(store.normalise(pair()))
+    local next_, err = store.add(cfg, { id = "z", name = "Z", backend = "scutil", service = "z", fallback = "ghost" })
+    assert.is_nil(next_)
+    assert.matches("is not a connection in this file", err)
+  end)
+
+  it("refuses to point a fallback at nothing by editing", function()
+    local cfg = assert(store.normalise(pair()))
+    local next_, err = store.update(cfg, "a", { fallback = "ghost" })
+    assert.is_nil(next_)
+    assert.matches("is not a connection in this file", err)
   end)
 end)
 

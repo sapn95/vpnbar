@@ -345,7 +345,10 @@ ask_hammerspoon() {
     echo "    hs.ipc.cliInstall()" >&2
     return 1
   }
-  answer="$(run_with_timeout "${budget}" "${hs_bin}" -A -c "$1" 2>/dev/null | tail -1)"
+  # `|| true`, so a Hammerspoon that was killed by the timeout or failed comes
+  # out as the empty answer below. Under pipefail the assignment used to fail
+  # instead, and `set -e` ended a bare `vpnbar stop` there without a word.
+  answer="$(run_with_timeout "${budget}" "${hs_bin}" -A -c "$1" 2>/dev/null | tail -1)" || true
   case "${answer}" in
     FAIL*)
       echo "${answer#FAIL }" >&2
@@ -529,22 +532,34 @@ bartender_state() {
 # reason these two live here — see
 # docs/adr/0033-stopping-an-agent-that-launchd-restarts.md.
 
-# Tunnel interfaces that are not up. An address outlives the tunnel it belonged
-# to, so the address is no evidence; the UP flag is.
-tunnel_interfaces_down() {
-  # Not every machine this script is tested on has these; a missing command is
-  # "nothing to report", never a doctor that stops half way through.
-  command -v ifconfig >/dev/null 2>&1 || return 0
-  ifconfig -a 2>/dev/null | awk '
+# Tunnel interfaces that are up and running, which are the only ones whose
+# routes anything is using. An address outlives the tunnel it belonged to, so
+# the address is no evidence; the flags are.
+#
+# The same reading as the Spoon's (`parse.ifconfigInterfaces`, `routes.isDown`):
+# UP and RUNNING both, and a tunnel ifconfig no longer lists at all is down.
+# This used to print the tunnels that lacked UP instead, which cannot name one
+# that has been destroyed. The menu then offered to clean up after it, this
+# found nothing, and the menu logged the routes as removed.
+#
+# Fails when ifconfig answers nothing: with no listing, every tunnel would read
+# as down, and the caller is about to delete routes.
+tunnel_interfaces_live() {
+  local listing
+  listing="$(ifconfig -a 2>/dev/null)" || return 1
+  [ -n "${listing}" ] || return 1
+  printf '%s\n' "${listing}" | awk '
     /^[a-zA-Z0-9]+:/ {
       name = $1
       sub(/:$/, "", name)
       up = 0
+      running = 0
       if (match($0, /<[^>]*>/)) {
         flags = "," substr($0, RSTART + 1, RLENGTH - 2) ","
         if (index(flags, ",UP,") > 0) { up = 1 }
+        if (index(flags, ",RUNNING,") > 0) { running = 1 }
       }
-      if (name ~ /^utun[0-9]+$/ && up == 0) { print name }
+      if (name ~ /^utun[0-9]+$/ && up == 1 && running == 1) { print name }
     }
   '
 }
@@ -574,14 +589,17 @@ tunnel_interfaces_up() {
 # has to be down. A route table is the one file on a machine where a wrong
 # delete is indistinguishable from pulling the cable out.
 stale_routes() {
+  # Not every machine this script is tested on has these; a missing command is
+  # "nothing to report", never a doctor that stops half way through.
   command -v netstat >/dev/null 2>&1 || return 0
-  local down
-  down="$(tunnel_interfaces_down | tr '\n' ' ')"
-  [ -n "${down# }" ] || return 0
+  command -v ifconfig >/dev/null 2>&1 || return 0
+  local live
+  live="$(tunnel_interfaces_live)" || return 0
+  live="$(printf '%s' "${live}" | tr '\n' ' ')"
   local family
   for family in inet inet6; do
-    netstat -rn -f "${family}" 2>/dev/null | awk -v down=" ${down} " -v family="${family}" '
-      NF >= 4 && $4 ~ /^utun[0-9]+$/ && index(down, " " $4 " ") > 0 {
+    netstat -rn -f "${family}" 2>/dev/null | awk -v live=" ${live} " -v family="${family}" '
+      NF >= 4 && $4 ~ /^utun[0-9]+$/ && index(live, " " $4 " ") == 0 {
         printf "%s|%s|%s|%s|%s\n", family, $1, $2, $3, $4
       }
     '
@@ -1242,13 +1260,14 @@ EOF
 }
 
 cmd_clean() {
-  local dry=0 assume_yes=0
+  local dry=0 assume_yes=0 stranded=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --dry-run) dry=1 ;;
       --yes | -y) assume_yes=1 ;;
+      --stranded) stranded=1 ;;
       *)
-        echo "usage: ${0##*/} clean [--dry-run] [--yes]" >&2
+        echo "usage: ${0##*/} clean [--dry-run] [--yes] [--stranded]" >&2
         exit 2
         ;;
     esac
@@ -1257,6 +1276,13 @@ cmd_clean() {
 
   local trouble=0
   clean_routes "${dry}" "${assume_yes}" || trouble=1
+  # Only the routes of tunnels that are down. The menu's cleanup dialog asks
+  # about exactly those and runs this as root with --yes; the two steps below
+  # change tunnels that are up and the resolvers, which it never asked about.
+  if [ "${stranded}" -eq 1 ]; then
+    [ "${trouble}" -eq 0 ] || exit 1
+    return 0
+  fi
   echo
   clean_claimed "${dry}" "${assume_yes}" || trouble=1
   echo
@@ -2092,7 +2118,15 @@ local_remove() {
   local_lock || return 1
   # The route first, while the list still says it is ours: a line removed
   # ahead of a delete that then fails leaves a route nothing knows about.
-  status="$(local_status | awk -F'|' -v cidr="${cidr}" '$1 == cidr')"
+  # Guarded, because the lock is held now. Under pipefail a helper that could
+  # not be found or did not answer used to end the script on this line with
+  # the lock still in place, and every run after it waited out the minute.
+  if ! status="$(local_status)"; then
+    local_unlock
+    echo "could not read the state of ${cidr} from the helper; nothing was changed" >&2
+    return 1
+  fi
+  status="$(printf '%s\n' "${status}" | awk -F'|' -v cidr="${cidr}" '$1 == cidr')"
   gateway="$(printf '%s' "${status}" | cut -d'|' -f2)"
   ours="$(printf '%s' "${status}" | cut -d'|' -f5)"
   if [ "${ours}" = yes ]; then

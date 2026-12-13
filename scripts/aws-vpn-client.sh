@@ -304,7 +304,11 @@ open_window() {
   open -a "${APP}"
   local waited=0
   while [ "${waited}" -lt 10 ]; do
-    if osascript -e "tell application \"System Events\" to tell process \"${APP}\" to return (count of windows)" 2>/dev/null | grep -qv '^0$'; then
+    # Read into a variable rather than piped into `grep -q`: under pipefail that
+    # grep can exit before osascript is done, and the pipe fails for it.
+    local count
+    count="$(osascript -e "tell application \"System Events\" to tell process \"${APP}\" to return (count of windows)" 2>/dev/null || true)"
+    if [ -n "${count}" ] && [ "${count}" != "0" ]; then
       return 0
     fi
     sleep 1
@@ -407,14 +411,27 @@ cmd_disconnect() {
   # the client thinks it owns, and leaves the client's idea of the world
   # matching the tunnel's. SIGTERM ends whichever session is running, which is
   # the right answer only when there is one.
+  local clicked=""
   if [ -n "${wanted}" ] && open_window; then
     local answer
     answer="$(row_script | osascript - "${wanted}" Disconnect click 2>/dev/null || true)"
     case "${answer}" in
       Disconnect*) return 0 ;;
+      # The row offers Connect: that profile is down already.
+      Connect*) return 0 ;;
     esac
+    clicked="no"
+  elif [ -n "${wanted}" ]; then
+    clicked="no"
   fi
   if ! listening; then
+    # Client v6 has no management interface, so "nothing listening" says
+    # nothing about a session it holds. With a row asked for and not clicked,
+    # that used to come back as success while the tunnel stayed up.
+    if [ "${clicked}" = "no" ]; then
+      echo "could not press Disconnect on the row called ${wanted}" >&2
+      return 1
+    fi
     echo "no AWS VPN session is running" >&2
     return 0
   fi
@@ -434,7 +451,10 @@ cmd_force() {
       waited=$((waited + 1))
     done
   fi
-  osascript -e "tell application \"${APP}\" to quit" >/dev/null 2>&1 || true
+  if ! osascript -e "tell application \"${APP}\" to quit" >/dev/null 2>&1; then
+    echo "could not close ${APP}" >&2
+    return 1
+  fi
   echo "closed ${APP}"
 }
 

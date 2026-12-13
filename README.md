@@ -136,8 +136,8 @@ route reaches it either
 ## Connecting on its own, and falling back
 
 A connection set to **Connect automatically** is asked to come up whenever it
-is down — at most one per refresh, never more than once a minute. After two
-tries it moves to its **fallback**, if that one is not already up or on its way
+is down — at most one per refresh, never more than once a minute. After one
+try it moves to its **fallback**, if that one is not already up or on its way
 up. It never stops. The gap between attempts doubles instead, from one minute up to
 fifteen, and stays there for as long as it takes
 ([ADR 0024](docs/adr/0024-autoconnect-backs-off-it-does-not-give-up.md)). An
@@ -542,6 +542,19 @@ brew install --HEAD sapn95/vpnbar/vpnbar
 vpnbar link
 ```
 
+To update, ask Homebrew for the newest commit and then load it:
+
+```bash
+brew upgrade --fetch-HEAD sapn95/vpnbar/vpnbar
+vpnbar restart
+```
+
+The formula has no released version, only `HEAD`, and a plain `brew upgrade`
+never finds a HEAD formula outdated. Before `brew uninstall`, run
+`vpnbar local uninstall` if you ever used `vpnbar local`: its root helper and
+sudoers line live outside Homebrew's prefix, and the uninstall leaves them
+([ADR 0050](docs/adr/0050-a-network-at-home-stays-at-home.md)).
+
 The tap is the repository itself, so there is one place to change and no second
 repository to keep in step. `vpnbar link` is a separate step because a formula
 must not write into a home directory
@@ -564,7 +577,7 @@ Then there is something to start:
 ```bash
 vpnbar start      # start it inside a running Hammerspoon
 vpnbar stop       # the same as Quit in the menu
-vpnbar restart    # after brew upgrade: loads the installed code, not the cached one
+vpnbar restart    # after an upgrade: loads the installed code, not the cached one
 vpnbar app        # an icon in Launchpad and Spotlight that runs start
 vpnbar doctor     # what is wrong, including the route table and the extensions
 vpnbar clean      # remove the routes a dead tunnel left behind
@@ -579,7 +592,7 @@ and no way in ([ADR 0025](docs/adr/0025-there-is-a-way-in-not-only-a-way-out.md)
 
 The installer symlinks rather than copies, so `git pull` is the whole update.
 A **copy** where that link belongs is the quiet failure: everything keeps
-working and nothing updates, so `brew upgrade` refreshes code that nothing is
+working and nothing updates, so an upgrade refreshes code that nothing is
 loading. `vpnbar doctor` tells the two apart and `vpnbar link` replaces a copy
 with a link.
 Hammerspoon needs Accessibility permission for the `globalprotect` backend; it
@@ -634,7 +647,7 @@ luarocks --lua-version=5.4 install --local luacheck
 luarocks --lua-version=5.4 install --local luacov
 ```
 
-The coverage floor is 85% and lives in `scripts/coverage-floor.lua`. It counts
+The coverage floor is 90% and lives in `scripts/coverage-floor.lua`. It counts
 `VpnBar.spoon/vpnbar/` only: everything that decides anything is there and is
 tested with no Hammerspoon in the room, while `init.lua` is the adapter and is
 kept thin instead of covered —
