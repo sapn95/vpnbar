@@ -401,6 +401,51 @@ loads_it() {
   [[ "${output}" != *"init.lua does not load it"* ]]
 }
 
+@test "doctor says the timer is running when it is" {
+  "${SCRIPT}" link
+  loads_it
+  export STUB_HS_ANSWER="900 32 22 ticks"
+  run "${SCRIPT}" doctor
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"checks the connections on its timer"* ]]
+  [[ "${output}" == *"icon is on screen at x=900"* ]]
+  [[ "${output}" == *"Nothing to fix"* ]]
+}
+
+@test "doctor fails on a timer that has stopped and still reads the icon" {
+  # Measured on 13.12.2026: Hammerspoon had stopped the timer after an error,
+  # the menu went on working, and a dropped tunnel stayed down (ADR 0053).
+  "${SCRIPT}" link
+  loads_it
+  export STUB_HS_ANSWER="900 32 22 stopped"
+  run "${SCRIPT}" doctor
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"its timer has stopped"* ]]
+  [[ "${output}" == *"vpnbar restart"* ]]
+  [[ "${output}" == *"icon is on screen at x=900"* ]]
+  [[ "${output}" == *"1 thing(s) to fix"* ]]
+}
+
+@test "doctor reads a stopped timer with the icon hidden as two things" {
+  "${SCRIPT}" link
+  loads_it
+  export STUB_HS_ANSWER="-9224 32 22 stopped"
+  run "${SCRIPT}" doctor
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"its timer has stopped"* ]]
+  [[ "${output}" == *"off-screen at x=-9224"* ]]
+  [[ "${output}" == *"2 thing(s) to fix"* ]]
+}
+
+@test "doctor says nothing about a timer an older Spoon does not report" {
+  "${SCRIPT}" link
+  loads_it
+  export STUB_HS_ANSWER="900 32 22"
+  run "${SCRIPT}" doctor
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"timer"* ]]
+}
+
 @test "doctor names the menu bar manager when the icon is off-screen" {
   "${SCRIPT}" link
   loads_it
