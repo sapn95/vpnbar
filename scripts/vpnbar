@@ -1489,13 +1489,32 @@ cmd_doctor() {
     bad "init.lua does not load it — add: ${LOAD_LINE}"
     failures=$((failures + 1))
   fi
+  # One question to Hammerspoon for the timer and the icon both, because a busy
+  # Hammerspoon takes seconds to answer each one.
+  local frame="" hs_bin="" bartender=""
+  if hs_bin="$(find_hs)"; then
+    frame="$(run_with_timeout 6 "${hs_bin}" -A -c 'local v = _G.vpnbar; local m = v and v.menubar; if not m then return "none" end local f = m:frame(); local t = v.timer; return string.format("%d %d %d %s", f.x, f.w, f.h, (t and t:running()) and "ticks" or "stopped")' 2>/dev/null | tail -1 || true)"
+  fi
+  # The timer is what brings a dropped tunnel back. Hammerspoon stops a timer
+  # for good the first time its callback raises, and on 13.12.2026 this one had
+  # stopped: the menu went on working and three drops in two days stayed down
+  # (ADR 0053). An answer without the word is a Spoon too old to say.
+  case "${frame}" in
+    *" ticks")
+      ok "checks the connections on its timer"
+      ;;
+    *" stopped")
+      bad "its timer has stopped, so a tunnel that drops stays down — run: vpnbar restart"
+      note "Hammerspoon stops a timer for good the first time it raises an"
+      note "error. The console says which one: look for \"refresh failed\"."
+      failures=$((failures + 1))
+      ;;
+  esac
+  frame="${frame% ticks}"
+  frame="${frame% stopped}"
 
   echo "The menu bar"
-  local frame="" hs_bin="" bartender=""
   bartender="$(bartender_state)"
-  if hs_bin="$(find_hs)"; then
-    frame="$(run_with_timeout 6 "${hs_bin}" -A -c 'local m = _G.vpnbar and _G.vpnbar.menubar; if not m then return "none" end local f = m:frame(); return string.format("%d %d %d", f.x, f.w, f.h)' 2>/dev/null | tail -1 || true)"
-  fi
   case "${frame}" in
     "")
       # A doctor that could not examine the patient must not say "healthy".

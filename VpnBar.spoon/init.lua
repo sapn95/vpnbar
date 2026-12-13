@@ -1127,10 +1127,16 @@ end
 --- @param wanted boolean
 function obj:pulsate(wanted)
   if wanted and not self.pulse then
-    self.pulse = hs.timer.doEvery(0.3, function()
+    -- Kept running through an error for the same reason as the main timer
+    -- (ADR 0053): a pulse that stopped would leave `self.pulse` set, and this
+    -- would never start another one.
+    local beat = work.guarded(function()
       self.phase = (self.phase or 1) + 1
       self:paint()
+    end, function(err)
+      self.logger.e("pulse failed: " .. err)
     end)
+    self.pulse = hs.timer.new(0.3, beat, true):start()
   elseif not wanted and self.pulse then
     self.pulse:stop()
     self.pulse = nil
@@ -1146,7 +1152,7 @@ end
 --- over, which is the lag this removes: claim the mark, hand the run loop back
 --- so it gets drawn, then read.
 ---
---- `pcall`, so a read that throws still releases the mark. The deadline in
+--- Guarded, so a read that throws still releases the mark. The deadline in
 --- `work` is the backstop for everything that manages to escape even that.
 --- @param options table|nil passed to `refresh`
 --- @param delay number|nil seconds, default none
@@ -1161,12 +1167,15 @@ function obj:refreshSoon(options, delay)
       work.finish(self.work)
       return
     end
-    local ok, err = pcall(self.refresh, self, options)
+    -- Guarded the same way as the timer, so a failure here comes with the line
+    -- it happened on.
+    work.guarded(function()
+      self:refresh(options)
+    end, function(err)
+      self.logger.e("refresh failed: " .. err)
+    end)()
     work.finish(self.work)
     self:paint()
-    if not ok then
-      self.logger.e("refresh failed: " .. tostring(err))
-    end
   end)
 end
 
@@ -2394,12 +2403,21 @@ function obj:start()
   -- explain it.
   self:refreshSoon({ autoconnect = true })
 
-  self.timer = hs.timer.doEvery(self.interval, function()
+  -- Not `doEvery`. That is a timer Hammerspoon stops for good the first time
+  -- its callback raises, and this one is what brings a dropped tunnel back: on
+  -- 13.12.2026 it had stopped, and three drops in two days waited for somebody
+  -- to press Connect by hand. `continueOnError` keeps it running, and the guard
+  -- puts the error and its traceback on the console under this Spoon's name
+  -- ([ADR 0053](../../docs/adr/0053-a-check-that-fails-once-keeps-checking.md)).
+  local tick = work.guarded(function()
     -- Not `refreshSoon`: the timer's reads are cheap and unattended, and
     -- flashing the busy mark every ten seconds would spend the one signal that
     -- is supposed to mean something.
     self:refresh({ autoconnect = true })
+  end, function(err)
+    self.logger.e("refresh failed: " .. err)
   end)
+  self.timer = hs.timer.new(self.interval, tick, true):start()
   -- A tunnel does not survive sleep, and the title should not claim otherwise.
   -- An unlock counts for the same reason: a Mac that has been sitting locked
   -- has had no chance to notice the network change in front of it, and the

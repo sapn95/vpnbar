@@ -140,4 +140,32 @@ function work.busy(state, now)
   return true
 end
 
+--- A function that runs `body` and hands an error to `report` instead of
+--- raising it.
+---
+--- Hammerspoon stops a repeating timer for good the first time its callback
+--- raises, and says so nowhere but the console, which forgets. Measured on
+--- 13.12.2026: the ten-second check had stopped at some point before the
+--- console's oldest line, and GlobalProtect dropped three times in two days
+--- with nobody asking it back. Every reconnect came from a wake or an unlock,
+--- which go through timers of their own
+--- ([ADR 0053](../../docs/adr/0053-a-check-that-fails-once-keeps-checking.md)).
+---
+--- The traceback comes along, because "attempt to index a nil value" without a
+--- line number is the reason the error that stopped that timer is still
+--- unknown. A `report` that raises in turn is swallowed: the caller is a timer,
+--- and the whole point is that it keeps running.
+--- @param body function
+--- @param report function called with the error and its traceback
+--- @return function returning true when `body` finished and false when it raised
+function work.guarded(body, report)
+  return function(...)
+    local ok, err = xpcall(body, debug.traceback, ...)
+    if not ok then
+      pcall(report, tostring(err))
+    end
+    return ok
+  end
+end
+
 return work

@@ -163,4 +163,63 @@ describe("work.withinFreshStart", function()
       )
     end
   end)
+
+  describe("guarded", function()
+    it("runs the body with its arguments and says it finished", function()
+      local seen
+      local run = work.guarded(function(a, b)
+        seen = a + b
+      end, function()
+        error("not reached")
+      end)
+      assert.is_true(run(2, 3))
+      assert.are.equal(5, seen)
+    end)
+
+    it("reports an error instead of raising it", function()
+      -- The case this exists for: Hammerspoon stops a repeating timer for good
+      -- the first time its callback raises (ADR 0053).
+      local reported
+      local run = work.guarded(function()
+        error("boom")
+      end, function(err)
+        reported = err
+      end)
+      assert.is_false(run())
+      assert.truthy(reported:find("boom", 1, true))
+    end)
+
+    it("hands over a traceback that names where it went wrong", function()
+      local reported
+      work.guarded(function()
+        local missing = nil
+        return missing.field
+      end, function(err)
+        reported = err
+      end)()
+      assert.truthy(reported:find("stack traceback", 1, true))
+      assert.truthy(reported:find("work_spec.lua", 1, true))
+    end)
+
+    it("swallows a report that raises in turn", function()
+      local run = work.guarded(function()
+        error("first")
+      end, function()
+        error("second")
+      end)
+      assert.has_no.errors(function()
+        assert.is_false(run())
+      end)
+    end)
+
+    it("reports an error that is not a string", function()
+      local reported
+      work.guarded(function()
+        error({ code = 7 })
+      end, function(err)
+        reported = err
+      end)()
+      assert.are.equal("string", type(reported))
+    end)
+  end)
 end)

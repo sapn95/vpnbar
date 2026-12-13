@@ -58,3 +58,4 @@ whether their idea was considered or simply missed.
 | [0050](0050-a-network-at-home-stays-at-home.md) | A network at home stays at home |
 | [0051](0051-a-switch-starts-its-client.md) | A switch starts its client |
 | [0052](0052-the-menu-says-when-there-is-no-internet.md) | The menu says when there is no internet |
+| [0053](0053-a-check-that-fails-once-keeps-checking.md) | A check that fails once keeps checking |
