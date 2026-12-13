@@ -1114,6 +1114,7 @@ stub_one_dead_tunnel() {
   run "${SCRIPT}" clean --stranded --yes
   [ "$status" -ne 0 ]
   [[ "$output" == *"ifconfig gave no answer"* ]]
+  [[ "$output" != *"The route table is clean."* ]]
   ! grep -q delete "${NET_ROUTE_CALLS}"
 }
 

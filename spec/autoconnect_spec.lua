@@ -193,6 +193,16 @@ describe("autoconnect, the fallback", function()
     )
   end)
 
+  it("tries again a minute after a click, not after the backoff it had earned", function()
+    -- Eight failures are a fifteen-minute wait. A click is a fresh try.
+    local memory = afterAttempts(8, 0)
+    autoconnect.clicked(memory, "aws", 1000)
+    assert.same(
+      { id = "aws", verb = "connect", reason = "wanted" },
+      autoconnect.plan(config(), { aws = "disconnected", alt = "disconnected" }, memory, 1000 + autoconnect.COOLDOWN)
+    )
+  end)
+
   it("reaches for the fallback after a single failure", function()
     local plan =
       autoconnect.plan(config(), { aws = "disconnected", alt = "disconnected" }, afterAttempts(1, 1000), 1000)
