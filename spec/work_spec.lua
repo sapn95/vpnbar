@@ -212,7 +212,7 @@ describe("work.withinFreshStart", function()
       end)
     end)
 
-    it("reports an error that is not a string", function()
+    it("reports an error that is not a string with where it was raised", function()
       local reported
       work.guarded(function()
         error({ code = 7 })
@@ -220,6 +220,8 @@ describe("work.withinFreshStart", function()
         reported = err
       end)()
       assert.are.equal("string", type(reported))
+      assert.truthy(reported:find("stack traceback", 1, true))
+      assert.truthy(reported:find("work_spec.lua", 1, true))
     end)
   end)
 end)

@@ -160,9 +160,13 @@ end
 --- @return function returning true when `body` finished and false when it raised
 function work.guarded(body, report)
   return function(...)
-    local ok, err = xpcall(body, debug.traceback, ...)
+    -- `tostring` before the traceback: given a table, `debug.traceback` hands
+    -- it back unchanged, and the line it was raised on is lost.
+    local ok, err = xpcall(body, function(raised)
+      return debug.traceback(tostring(raised), 2)
+    end, ...)
     if not ok then
-      pcall(report, tostring(err))
+      pcall(report, err)
     end
     return ok
   end
