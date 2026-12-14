@@ -128,6 +128,23 @@ describe("work.freshStart", function()
   end)
 end)
 
+describe("work.reopensArrival", function()
+  it("reopens it for an arrival press that found nothing, a little while ago", function()
+    assert.is_true(work.reopensArrival(1000, 1000))
+    assert.is_true(work.reopensArrival(1000, 1000 + work.ARRIVAL_RETRY - 1))
+  end)
+
+  it("does not reopen it later than that, or with no failure on record", function()
+    assert.is_false(work.reopensArrival(1000, 1000 + work.ARRIVAL_RETRY))
+    assert.is_false(work.reopensArrival(nil, 1000))
+    assert.is_false(work.reopensArrival(1000, nil))
+  end)
+
+  it("does not reopen it on a clock that went backwards", function()
+    assert.is_false(work.reopensArrival(1000, 999))
+  end)
+end)
+
 describe("work.withinFreshStart", function()
   it("is the window the last fresh start opened", function()
     assert.is_true(work.withinFreshStart(1000, 1000))

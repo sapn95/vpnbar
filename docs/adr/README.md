@@ -60,3 +60,4 @@ whether their idea was considered or simply missed.
 | [0052](0052-the-menu-says-when-there-is-no-internet.md) | The menu says when there is no internet |
 | [0053](0053-a-check-that-fails-once-keeps-checking.md) | A check that fails once keeps checking |
 | [0054](0054-what-a-review-of-the-whole-code-changed.md) | What a review of the whole code changed |
+| [0055](0055-an-arrival-press-that-found-nothing-is-not-spent.md) | An arrival press that found nothing is not spent |

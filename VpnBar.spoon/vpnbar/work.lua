@@ -74,6 +74,30 @@ function work.withinFreshStart(lastAt, now, length)
   return since >= 0 and since < (length or work.FRESH_START_DEBOUNCE)
 end
 
+--- How long after an arrival press that found nothing to press a menu-bar item
+--- coming back may reopen the arrival window.
+work.ARRIVAL_RETRY = 600
+
+--- Does a client's menu-bar item coming back reopen the arrival window?
+---
+--- After a wake a menu-bar manager can hold the item off screen, and the one
+--- press the arrival allows then finds nothing to press. Measured on
+--- 14.12.2026: GlobalProtect's item was gone from the unlock at 08:57:16 until
+--- the manager was restarted at 08:59:10, the press at 08:57:20 failed, and the
+--- tunnel stayed down while somebody typed, because the window was spent. The
+--- item coming back is the moment that press can work, so it gets another one.
+--- Only for a while: an item that comes back hours later is not the arrival.
+--- @param failedAt number|nil when the arrival press found nothing to press
+--- @param now number seconds
+--- @return boolean
+function work.reopensArrival(failedAt, now)
+  if type(failedAt) ~= "number" or type(now) ~= "number" then
+    return false
+  end
+  local since = now - failedAt
+  return since >= 0 and since < work.ARRIVAL_RETRY
+end
+
 function work.freshStart(lastAt, now)
   if type(lastAt) ~= "number" or type(now) ~= "number" then
     return true
