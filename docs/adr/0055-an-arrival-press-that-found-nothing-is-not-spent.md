@@ -32,9 +32,13 @@ backoff decides when it is tried again. Cleared, a press that kept failing
 would open the client's panel on every pass of the ten-minute window after a
 resume.
 
-The failure is remembered. When the client's menu-bar item comes back within
-ten minutes (`work.reopensArrival`), the arrival window opens again and a read
-is queued to use it. A press that does reach the client, or a new wake or
+The failure is remembered, with the client it failed on. When that client's
+menu-bar item comes back within ten minutes (`work.reopensArrival`), the
+arrival window opens again, the backoff is cleared, and a read is queued to
+use it. "Comes back" is the item going from missing to present between two
+passes, watched on every pass. Waiting for the manager restart was not enough:
+that comes only after a minute without the item, and an item that came back
+sooner by itself never triggered it. A press that does reach the client, or a new wake or
 unlock, clears the mark.
 
 ## Consequences
@@ -42,8 +46,7 @@ unlock, clears the mark.
 - After a wake, a client whose item is missing is pressed again once the item
   is back, instead of waiting for a minute of idle that does not come while
   somebody works.
-- The item coming back clears the backoff, as it already did, so the press
-  that follows does not wait for it.
+- The press that follows the item's return does not wait for the backoff.
 - A press that did reach the client still spends the window, so a client that
   really needs a person shows its login window once, as before.
 - An item that comes back more than ten minutes after the failed press is not

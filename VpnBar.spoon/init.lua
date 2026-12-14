@@ -796,6 +796,32 @@ function obj:agentStates()
   return seen
 end
 
+--- Give the arrival its press back, once the client it failed on has its
+--- menu-bar item again.
+---
+--- The press after a wake or an unlock found nothing to press and was handed
+--- back (ADR 0055). Its failure stayed on record, so a press that keeps failing
+--- is not repeated on every pass. The item coming back is the moment it can
+--- work: the window reopens, the backoff goes, and a read is queued to use it.
+--- @param app string the client whose item came back
+function obj:reopenArrival(app)
+  if app ~= self.arrivalFailedApp or not work.reopensArrival(self.arrivalFailedAt, os.time()) then
+    return
+  end
+  self.logger.i(
+    ("autoconnect: %s has its menu-bar item again; the press after the arrival gets another try"):format(app)
+  )
+  self.arrivalFailedAt, self.arrivalFailedApp = nil, nil
+  self.lastFreshStart = os.time()
+  self.freshSpent = false
+  for _, profile in ipairs(store.list(self.config, true)) do
+    if profile.app == app then
+      autoconnect.succeeded(self.attempts, profile.id)
+    end
+  end
+  self:refreshSoon({ autoconnect = true }, 2)
+end
+
 --- Look after the menu-bar item of every client that is driven through one.
 ---
 --- What is measured here and decided in `vpnbar/statusitem.lua`: whether the
@@ -813,6 +839,18 @@ function obj:tendStatusItems(agents, context)
       observations[#observations + 1] =
         { app = profile.app, running = running, item = running and menuBarItem(profile.app) ~= nil }
       read[profile.app] = true
+    end
+  end
+  -- An item that was missing and is there again. Watched here rather than
+  -- left to the `returned` verb below, which only comes after a minute
+  -- without it: an item that came back by itself sooner never reached it,
+  -- and the press after the arrival waits for exactly this (ADR 0055).
+  self.itemPresent = self.itemPresent or {}
+  for _, seen in ipairs(observations) do
+    local before = self.itemPresent[seen.app]
+    self.itemPresent[seen.app] = seen.item
+    if before == false and seen.item then
+      self:reopenArrival(seen.app)
     end
   end
   local managers = {}
@@ -858,15 +896,6 @@ function obj:tendStatusItems(agents, context)
       if profile.app == action.app then
         autoconnect.succeeded(self.attempts, profile.id)
       end
-    end
-    -- The press the arrival allowed met no item, and now there is one: the
-    -- arrival gets that press back, and a read of its own to use it.
-    if work.reopensArrival(self.arrivalFailedAt, os.time()) then
-      self.logger.i("statusitem: the press after the arrival found nothing; it gets another one now")
-      self.arrivalFailedAt = nil
-      self.lastFreshStart = os.time()
-      self.freshSpent = false
-      self:refreshSoon({ autoconnect = true }, 2)
     end
   end
 end
@@ -1431,11 +1460,11 @@ function obj:refresh(options)
       if not ok and spentArrival then
         self.freshSpent = false
         self.resumedAt = spentArrival.resumedAt
-        self.arrivalFailedAt = os.time()
+        self.arrivalFailedAt, self.arrivalFailedApp = os.time(), profile.app
       elseif spentArrival then
         -- This one reached the client, so the arrival has had its press. A
         -- failure from earlier in the window must not reopen it later.
-        self.arrivalFailedAt = nil
+        self.arrivalFailedAt, self.arrivalFailedApp = nil, nil
       end
       local entry = plan.verb == "renew" and self.renews[plan.id] or nil
       if entry then
@@ -2523,7 +2552,7 @@ function obj:start()
       -- fifteen seconds after the wake had held it for a locked screen.
       self.lastFreshStart = now
       self.freshSpent = false
-      self.arrivalFailedAt = nil
+      self.arrivalFailedAt, self.arrivalFailedApp = nil, nil
     end
     if not arrival then
       -- One read of its own, so the window is used before it closes. Left to
@@ -2536,7 +2565,7 @@ function obj:start()
     end
     self.lastFreshStart = now
     self.freshSpent = false
-    self.arrivalFailedAt = nil
+    self.arrivalFailedAt, self.arrivalFailedApp = nil, nil
     -- Failures from before the lid closed say nothing about the network on
     -- the other side of it, so autoconnect starts again from nothing.
     autoconnect.forget(self.attempts)
