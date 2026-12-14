@@ -1423,15 +1423,15 @@ function obj:refresh(options)
       end
       -- A press that found nothing to press put no login window on screen, so
       -- the one the arrival allows has not happened yet. It is handed back,
-      -- with the failure, and the next pass inside the window tries again; and
-      -- it is remembered, so a menu-bar item that comes back after the window
-      -- closed reopens it (`work.reopensArrival`). Spent, the tunnel stayed
-      -- down for as long as somebody kept typing.
+      -- and it is remembered, so a menu-bar item that comes back reopens the
+      -- window (`work.reopensArrival`). Spent, the tunnel stayed down for as
+      -- long as somebody kept typing. The failure stays on record: its
+      -- backoff is what keeps a press that keeps failing from opening the
+      -- panel on every pass of a ten-minute resume window.
       if not ok and spentArrival then
         self.freshSpent = false
         self.resumedAt = spentArrival.resumedAt
         self.arrivalFailedAt = os.time()
-        autoconnect.succeeded(self.attempts, plan.id)
       elseif spentArrival then
         -- This one reached the client, so the arrival has had its press. A
         -- failure from earlier in the window must not reopen it later.

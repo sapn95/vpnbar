@@ -27,8 +27,10 @@ later.
 
 A press made under the arrival exemption that fails gives the exemption back.
 It found nothing to press, so it put no login window on screen, and the press
-the arrival allows has not happened yet. Its failure is cleared as well, so
-the next pass inside the window tries again.
+the arrival allows has not happened yet. Its failure stays on record, so the
+backoff decides when it is tried again. Cleared, a press that kept failing
+would open the client's panel on every pass of the ten-minute window after a
+resume.
 
 The failure is remembered. When the client's menu-bar item comes back within
 ten minutes (`work.reopensArrival`), the arrival window opens again and a read
@@ -40,8 +42,8 @@ unlock, clears the mark.
 - After a wake, a client whose item is missing is pressed again once the item
   is back, instead of waiting for a minute of idle that does not come while
   somebody works.
-- Inside the twenty seconds after an unlock, a press that keeps failing is
-  tried on every pass, at most two or three times.
+- The item coming back clears the backoff, as it already did, so the press
+  that follows does not wait for it.
 - A press that did reach the client still spends the window, so a client that
   really needs a person shows its login window once, as before.
 - An item that comes back more than ten minutes after the failed press is not
