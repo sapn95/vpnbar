@@ -859,6 +859,15 @@ function obj:tendStatusItems(agents, context)
         autoconnect.succeeded(self.attempts, profile.id)
       end
     end
+    -- The press the arrival allowed met no item, and now there is one: the
+    -- arrival gets that press back, and a read of its own to use it.
+    if work.reopensArrival(self.arrivalFailedAt, os.time()) then
+      self.logger.i("statusitem: the press after the arrival found nothing; it gets another one now")
+      self.arrivalFailedAt = nil
+      self.lastFreshStart = os.time()
+      self.freshSpent = false
+      self:refreshSoon({ autoconnect = true }, 2)
+    end
   end
 end
 
@@ -1371,12 +1380,15 @@ function obj:refresh(options)
   end
   local plan = options.autoconnect and autoconnect.plan(self.config, states, self.attempts, os.time(), context) or nil
   local renewSaid
+  -- What the arrival window held before this press spent it, to hand back.
+  local spentArrival
   if plan then
     local profile = store.get(self.config, plan.id)
     self.logger.i(("autoconnect: %s %s (%s)"):format(plan.verb, plan.id, plan.reason))
     if plan.verb == "connect" then
       autoconnect.remember(self.attempts, plan.id, os.time())
       if context.fresh and states[plan.id] == "login" then
+        spentArrival = { resumedAt = self.resumedAt }
         self.freshSpent = true
         self.resumedAt = nil
       end
@@ -1408,6 +1420,18 @@ function obj:refresh(options)
         -- used to be discarded, and an evening of twenty presses left no
         -- trace of what any of them met.
         self.logger.w(("autoconnect: %s %s failed: %s"):format(plan.verb, plan.id, tostring(err)))
+      end
+      -- A press that found nothing to press put no login window on screen, so
+      -- the one the arrival allows has not happened yet. It is handed back,
+      -- with the failure, and the next pass inside the window tries again; and
+      -- it is remembered, so a menu-bar item that comes back after the window
+      -- closed reopens it (`work.reopensArrival`). Spent, the tunnel stayed
+      -- down for as long as somebody kept typing.
+      if not ok and spentArrival then
+        self.freshSpent = false
+        self.resumedAt = spentArrival.resumedAt
+        self.arrivalFailedAt = os.time()
+        autoconnect.succeeded(self.attempts, plan.id)
       end
       local entry = plan.verb == "renew" and self.renews[plan.id] or nil
       if entry then
@@ -2495,6 +2519,7 @@ function obj:start()
       -- fifteen seconds after the wake had held it for a locked screen.
       self.lastFreshStart = now
       self.freshSpent = false
+      self.arrivalFailedAt = nil
     end
     if not arrival then
       -- One read of its own, so the window is used before it closes. Left to
@@ -2507,6 +2532,7 @@ function obj:start()
     end
     self.lastFreshStart = now
     self.freshSpent = false
+    self.arrivalFailedAt = nil
     -- Failures from before the lid closed say nothing about the network on
     -- the other side of it, so autoconnect starts again from nothing.
     autoconnect.forget(self.attempts)
