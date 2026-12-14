@@ -1432,6 +1432,10 @@ function obj:refresh(options)
         self.resumedAt = spentArrival.resumedAt
         self.arrivalFailedAt = os.time()
         autoconnect.succeeded(self.attempts, plan.id)
+      elseif spentArrival then
+        -- This one reached the client, so the arrival has had its press. A
+        -- failure from earlier in the window must not reopen it later.
+        self.arrivalFailedAt = nil
       end
       local entry = plan.verb == "renew" and self.renews[plan.id] or nil
       if entry then

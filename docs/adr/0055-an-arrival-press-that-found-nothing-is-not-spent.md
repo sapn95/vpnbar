@@ -32,7 +32,8 @@ the next pass inside the window tries again.
 
 The failure is remembered. When the client's menu-bar item comes back within
 ten minutes (`work.reopensArrival`), the arrival window opens again and a read
-is queued to use it. A new wake or unlock clears the mark.
+is queued to use it. A press that does reach the client, or a new wake or
+unlock, clears the mark.
 
 ## Consequences
 
