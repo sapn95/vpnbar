@@ -381,6 +381,33 @@ function autoconnect.arrived(previous, current)
   return current == "connected" and (isDown(previous) or previous == "connecting")
 end
 
+--- How recently a connection must have been up for a `login` to count as its
+--- session ending under it.
+autoconnect.SESSION_END_WINDOW = 300
+
+--- Did this connection's session just end under somebody who was using it?
+---
+--- GlobalProtect's gateway ends a session after twelve hours ("User was logged
+--- out of Gateway"), and the connection then reads `login`. `login` is held
+--- while somebody types, so that a login window does not open under their
+--- hands, and so nothing pressed Connect: on 15.12.2026 the tunnel went at
+--- 10:26:45 and was still down eight minutes later with him at the keyboard.
+--- The press was all it needed the day before, with GlobalProtect's cookie
+--- still good. A connection that was up a moment ago is not one nobody is
+--- waiting for, so its drop opens the same one-press window as an arrival
+--- ([ADR 0056](../../docs/adr/0056-a-session-that-ends-gets-a-press.md)).
+--- @param upAt number|nil when it was last read as connected
+--- @param current string the state read now
+--- @param now number
+--- @return boolean
+function autoconnect.sessionEnded(upAt, current, now)
+  if current ~= "login" or type(upAt) ~= "number" or type(now) ~= "number" then
+    return false
+  end
+  local since = now - upAt
+  return since >= 0 and since < autoconnect.SESSION_END_WINDOW
+end
+
 --- How long a switch keeps asking, and how often.
 ---
 --- A switch is a person saying "this one, now". For ten minutes after the

@@ -1271,6 +1271,23 @@ function obj:refresh(options)
       self.quitByHand[profile.app] = nil
     end
   end
+  -- A session that ended under somebody using it gets one press now, the
+  -- way an arrival does, instead of waiting for a minute of idle that does
+  -- not come while they work (ADR 0056). Once per drop: the record of the
+  -- last time it was up goes with the window it opens.
+  self.upAt = self.upAt or {}
+  local readAt = os.time()
+  for _, profile in ipairs(store.list(self.config, true)) do
+    local state = states[profile.id]
+    if state == "connected" then
+      self.upAt[profile.id] = readAt
+    elseif autoconnect.sessionEnded(self.upAt[profile.id], state, readAt) then
+      self.upAt[profile.id] = nil
+      self.sessionEndedAt = readAt
+      self.freshSpent = false
+      self.logger.i(("autoconnect: %s needs a login after being up; one press is allowed now"):format(profile.id))
+    end
+  end
   -- A tunnel that is up and carries nothing: the interface is up, the address
   -- is on it, and the address it was given to reach leaves by something else.
   -- On 10.11.2026 one stood like that for three minutes and twenty seconds under a mark
@@ -1373,10 +1390,11 @@ function obj:refresh(options)
     local measured, seconds = pcall(hs.host.idleTime)
     context = {
       idle = measured and seconds or nil,
-      fresh = (
-        work.withinFreshStart(self.lastFreshStart, os.time())
-        or work.withinFreshStart(self.resumedAt, os.time(), autoconnect.SWITCH_PATIENCE)
-      ) and not self.freshSpent,
+      fresh = (work.withinFreshStart(self.lastFreshStart, os.time()) or work.withinFreshStart(
+        self.resumedAt,
+        os.time(),
+        autoconnect.SWITCH_PATIENCE
+      ) or work.withinFreshStart(self.sessionEndedAt, os.time())) and not self.freshSpent,
       locked = self:screenLocked(),
       preferred = self.preferred,
       -- The two reasons a client is off limits: it is not running, so there is
