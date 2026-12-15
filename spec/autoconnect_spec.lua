@@ -876,6 +876,26 @@ describe("autoconnect.mayStart", function()
   end)
 end)
 
+describe("autoconnect.sessionEnded", function()
+  it("is a login on a connection that was up a moment ago", function()
+    assert.is_true(autoconnect.sessionEnded(1000, "login", 1010))
+    assert.is_true(autoconnect.sessionEnded(1000, "login", 1000 + autoconnect.SESSION_END_WINDOW - 1))
+  end)
+
+  it("is not a login on one that has been down for a while", function()
+    assert.is_false(autoconnect.sessionEnded(1000, "login", 1000 + autoconnect.SESSION_END_WINDOW))
+  end)
+
+  it("is not anything but login, and not without a time it was up", function()
+    for _, state in ipairs({ "connected", "connecting", "disconnected", "unknown" }) do
+      assert.is_false(autoconnect.sessionEnded(1000, state, 1010), state)
+    end
+    assert.is_false(autoconnect.sessionEnded(nil, "login", 1010))
+    assert.is_false(autoconnect.sessionEnded(1000, "login", nil))
+    assert.is_false(autoconnect.sessionEnded(1000, "login", 999))
+  end)
+end)
+
 describe("autoconnect.arrived", function()
   it("is a connection that was down and is now up", function()
     assert.is_true(autoconnect.arrived("disconnected", "connected"))
