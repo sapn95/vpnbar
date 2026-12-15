@@ -25,12 +25,17 @@ press a wake or an unlock allows
 connection's own. With two connections that want a login, the one that just
 dropped is pressed, and the other is held as before.
 
+A fallback whose own session ended gets its press too, with or without
+autoconnect: it was carrying traffic a moment ago.
+
 The drop is noticed only on a pass that may act, so a menu read cannot use it
 up. The press is kept until that connection is pressed, until it no longer
 reads `login`, or until five minutes have passed. A press that finds nothing
-to press keeps it, behind the backoff, and reopens the arrival when the
-client's menu-bar item comes back
-([ADR 0055](0055-an-arrival-press-that-found-nothing-is-not-spent.md)).
+to press keeps it, behind the backoff. When the client's menu-bar item comes
+back within ten minutes, that connection gets its press again, and no other
+connection does (`reopenSessionEnd`, the counterpart of
+[ADR 0055](0055-an-arrival-press-that-found-nothing-is-not-spent.md)'s
+arrival).
 
 The record of when it was last up goes with the press it gives, so one drop
 gets one press.

@@ -822,6 +822,28 @@ function obj:reopenArrival(app)
   self:refreshSoon({ autoconnect = true }, 2)
 end
 
+--- Give a connection whose session ended its own press back, once its
+--- client has its menu-bar item again.
+---
+--- The same as `reopenArrival`, for the press of ADR 0056, and kept to the
+--- connections it belongs to: turned into an arrival, any other connection
+--- that wants a login could have used it.
+--- @param app string the client whose item came back
+function obj:reopenSessionEnd(app)
+  local now = os.time()
+  for _, profile in ipairs(store.list(self.config, true)) do
+    local failedAt = (self.sessionFailedAt or {})[profile.id]
+    if profile.app == app and work.reopensArrival(failedAt, now) then
+      self.logger.i(("autoconnect: %s has its menu-bar item again; %s gets its press back"):format(app, profile.id))
+      self.sessionFailedAt[profile.id] = nil
+      self.sessionEnds = self.sessionEnds or {}
+      self.sessionEnds[profile.id] = now
+      autoconnect.succeeded(self.attempts, profile.id)
+      self:refreshSoon({ autoconnect = true }, 2)
+    end
+  end
+end
+
 --- Look after the menu-bar item of every client that is driven through one.
 ---
 --- What is measured here and decided in `vpnbar/statusitem.lua`: whether the
@@ -851,6 +873,7 @@ function obj:tendStatusItems(agents, context)
     self.itemPresent[seen.app] = seen.item
     if before == false and seen.item then
       self:reopenArrival(seen.app)
+      self:reopenSessionEnd(seen.app)
     end
   end
   local managers = {}
@@ -1279,11 +1302,13 @@ function obj:refresh(options)
   -- connection is pressed, no longer needs it, or the window has passed.
   self.upAt = self.upAt or {}
   self.sessionEnds = self.sessionEnds or {}
+  self.sessionFailedAt = self.sessionFailedAt or {}
   local readAt = os.time()
   for _, profile in ipairs(store.list(self.config, true)) do
     local id, state = profile.id, states[profile.id]
     if state == "connected" then
       self.upAt[id] = readAt
+      self.sessionFailedAt[id] = nil
     end
     if options.autoconnect then
       if autoconnect.sessionEnded(self.upAt[id], state, readAt) then
@@ -1490,10 +1515,13 @@ function obj:refresh(options)
       -- backoff is what keeps a press that keeps failing from opening the
       -- panel on every pass of a ten-minute resume window.
       -- A session end's press that met nothing is kept for its window, behind
-      -- the backoff, and the item coming back reopens the arrival as well.
+      -- the backoff, and remembered for that connection alone: the item coming
+      -- back gives it the press again (`reopenSessionEnd`), and nothing else.
       if not ok and spentSession then
         self.sessionEnds[plan.id] = spentSession
-        self.arrivalFailedAt, self.arrivalFailedApp = os.time(), profile.app
+        self.sessionFailedAt[plan.id] = os.time()
+      elseif spentSession then
+        self.sessionFailedAt[plan.id] = nil
       end
       if not ok and spentArrival then
         self.freshSpent = false

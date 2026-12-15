@@ -381,6 +381,12 @@ function autoconnect.arrived(previous, current)
   return current == "connected" and (isDown(previous) or previous == "connecting")
 end
 
+-- Whether this connection's own session just ended under somebody using it,
+-- as the caller found it (`autoconnect.sessionEnded`, ADR 0056).
+local function endedUnder(context, id)
+  return context ~= nil and type(context.sessionEnded) == "table" and context.sessionEnded[id] ~= nil
+end
+
 --- How recently a connection must have been up for a `login` to count as its
 --- session ending under it.
 autoconnect.SESSION_END_WINDOW = 300
@@ -828,9 +834,7 @@ function autoconnect.plan(cfg, states, memory, now, context)
           -- A connection whose own session just ended under somebody using it
           -- has its press (ADR 0056). Its own: the next connection in the
           -- menu that also wants a login is held as before.
-          local sessionEnded = context ~= nil
-            and type(context.sessionEnded) == "table"
-            and context.sessionEnded[profile.id] ~= nil
+          local sessionEnded = endedUnder(context, profile.id)
           if mayStart and ready and (pressing or sessionEnded or not autoconnect.wouldInterrupt(state, context)) then
             return {
               id = profile.id,
@@ -869,7 +873,11 @@ function autoconnect.plan(cfg, states, memory, now, context)
               local fallbackLast = lastTryFor(memory, profile.fallback)
               local fallbackReady = fallbackLast == nil
                 or (now - fallbackLast) >= autoconnect.cooldown(fallbackAttempts)
-              if fallbackReady and not autoconnect.wouldInterrupt(fallbackState, context) then
+              -- A stand-in whose own session just ended has its press as well,
+              -- autoconnect or not: it was carrying traffic a moment ago.
+              local held = not endedUnder(context, profile.fallback)
+                and autoconnect.wouldInterrupt(fallbackState, context)
+              if fallbackReady and not held then
                 return { id = profile.fallback, verb = "connect", reason = "fallback" }
               end
             end
