@@ -679,6 +679,25 @@ describe("autoconnect, an attempt that needs a person waits for one", function()
     assert.equals("gp", autoconnect.plan(pair(), wants, {}, 1e6, quiet).id)
   end)
 
+  -- GlobalProtect's gateway ends a session after twelve hours, under somebody
+  -- working, and the cookie usually still logs it back in (ADR 0056).
+  it("makes it at once for a connection whose own session just ended", function()
+    local dropped = { idle = 3, fresh = false, locked = false, sessionEnded = { gp = 1e6 } }
+    assert.equals("gp", autoconnect.plan(pair(), wants, {}, 1e6, dropped).id)
+  end)
+
+  it("gives that press to the connection that dropped, not to the first in the menu", function()
+    local cfg = pair()
+    cfg.profiles[2].autoconnect = true
+    local dropped = { idle = 3, fresh = false, locked = false, sessionEnded = { aws = 1e6 } }
+    assert.equals("aws", autoconnect.plan(cfg, wants, {}, 1e6, dropped).id)
+  end)
+
+  it("does not give it on a locked screen", function()
+    local dropped = { idle = 9999, fresh = false, locked = true, sessionEnded = { gp = 1e6 } }
+    assert.is_nil(autoconnect.plan(pair(), wants, {}, 1e6, dropped))
+  end)
+
   -- The person has just arrived. A login window then is what they came for.
   it("makes it at once on the read that follows a wake or an unlock", function()
     assert.equals("gp", autoconnect.plan(pair(), wants, {}, 1e6, arrived).id)

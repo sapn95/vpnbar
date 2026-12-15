@@ -1271,21 +1271,30 @@ function obj:refresh(options)
       self.quitByHand[profile.app] = nil
     end
   end
-  -- A session that ended under somebody using it gets one press now, the
-  -- way an arrival does, instead of waiting for a minute of idle that does
-  -- not come while they work (ADR 0056). Once per drop: the record of the
-  -- last time it was up goes with the window it opens.
+  -- A session that ended under somebody using it gets one press, the way an
+  -- arrival does, instead of waiting for a minute of idle that does not come
+  -- while they work (ADR 0056). The press is that connection's own, not the
+  -- next one in the menu that also wants a login. It is noticed only on a pass
+  -- that may act, so a menu read cannot use it up, and it is kept until that
+  -- connection is pressed, no longer needs it, or the window has passed.
   self.upAt = self.upAt or {}
+  self.sessionEnds = self.sessionEnds or {}
   local readAt = os.time()
   for _, profile in ipairs(store.list(self.config, true)) do
-    local state = states[profile.id]
+    local id, state = profile.id, states[profile.id]
     if state == "connected" then
-      self.upAt[profile.id] = readAt
-    elseif autoconnect.sessionEnded(self.upAt[profile.id], state, readAt) then
-      self.upAt[profile.id] = nil
-      self.sessionEndedAt = readAt
-      self.freshSpent = false
-      self.logger.i(("autoconnect: %s needs a login after being up; one press is allowed now"):format(profile.id))
+      self.upAt[id] = readAt
+    end
+    if options.autoconnect then
+      if autoconnect.sessionEnded(self.upAt[id], state, readAt) then
+        self.upAt[id] = nil
+        self.sessionEnds[id] = readAt
+        self.logger.i(("autoconnect: %s needs a login after being up; it gets one press now"):format(id))
+      end
+      local since = self.sessionEnds[id]
+      if since and (state ~= "login" or readAt - since >= autoconnect.SESSION_END_WINDOW) then
+        self.sessionEnds[id] = nil
+      end
     end
   end
   -- A tunnel that is up and carries nothing: the interface is up, the address
@@ -1390,11 +1399,11 @@ function obj:refresh(options)
     local measured, seconds = pcall(hs.host.idleTime)
     context = {
       idle = measured and seconds or nil,
-      fresh = (work.withinFreshStart(self.lastFreshStart, os.time()) or work.withinFreshStart(
-        self.resumedAt,
-        os.time(),
-        autoconnect.SWITCH_PATIENCE
-      ) or work.withinFreshStart(self.sessionEndedAt, os.time())) and not self.freshSpent,
+      fresh = (
+        work.withinFreshStart(self.lastFreshStart, os.time())
+        or work.withinFreshStart(self.resumedAt, os.time(), autoconnect.SWITCH_PATIENCE)
+      ) and not self.freshSpent,
+      sessionEnded = self.sessionEnds,
       locked = self:screenLocked(),
       preferred = self.preferred,
       -- The two reasons a client is off limits: it is not running, so there is
@@ -1427,8 +1436,9 @@ function obj:refresh(options)
   end
   local plan = options.autoconnect and autoconnect.plan(self.config, states, self.attempts, os.time(), context) or nil
   local renewSaid
-  -- What the arrival window held before this press spent it, to hand back.
-  local spentArrival
+  -- What the arrival window held before this press spent it, to hand back,
+  -- and the same for a session end's own press.
+  local spentArrival, spentSession
   if plan then
     local profile = store.get(self.config, plan.id)
     self.logger.i(("autoconnect: %s %s (%s)"):format(plan.verb, plan.id, plan.reason))
@@ -1438,6 +1448,10 @@ function obj:refresh(options)
         spentArrival = { resumedAt = self.resumedAt }
         self.freshSpent = true
         self.resumedAt = nil
+      end
+      if self.sessionEnds[plan.id] and states[plan.id] == "login" then
+        spentSession = self.sessionEnds[plan.id]
+        self.sessionEnds[plan.id] = nil
       end
     elseif plan.verb == "renew" then
       -- One record per incident, kept across the tries the planner allows
@@ -1475,6 +1489,12 @@ function obj:refresh(options)
       -- long as somebody kept typing. The failure stays on record: its
       -- backoff is what keeps a press that keeps failing from opening the
       -- panel on every pass of a ten-minute resume window.
+      -- A session end's press that met nothing is kept for its window, behind
+      -- the backoff, and the item coming back reopens the arrival as well.
+      if not ok and spentSession then
+        self.sessionEnds[plan.id] = spentSession
+        self.arrivalFailedAt, self.arrivalFailedApp = os.time(), profile.app
+      end
       if not ok and spentArrival then
         self.freshSpent = false
         self.resumedAt = spentArrival.resumedAt

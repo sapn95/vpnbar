@@ -19,12 +19,20 @@ carrying traffic a moment ago is the opposite.
 ## Decision
 
 A connection read as `login` within five minutes of being read as connected
-(`autoconnect.sessionEnded`) opens the same one-press window as a wake or an
-unlock ([ADR 0023](0023-an-unlock-is-a-fresh-start.md)). The press comes on
-the same pass. It spends the window like any arrival press, and one that finds
-nothing to press hands it back ([ADR 0055](0055-an-arrival-press-that-found-nothing-is-not-spent.md)).
+(`autoconnect.sessionEnded`) gets one press while somebody types, like the
+press a wake or an unlock allows
+([ADR 0023](0023-an-unlock-is-a-fresh-start.md)). The press is that
+connection's own. With two connections that want a login, the one that just
+dropped is pressed, and the other is held as before.
 
-The record of when it was last up goes with the window it opens, so one drop
+The drop is noticed only on a pass that may act, so a menu read cannot use it
+up. The press is kept until that connection is pressed, until it no longer
+reads `login`, or until five minutes have passed. A press that finds nothing
+to press keeps it, behind the backoff, and reopens the arrival when the
+client's menu-bar item comes back
+([ADR 0055](0055-an-arrival-press-that-found-nothing-is-not-spent.md)).
+
+The record of when it was last up goes with the press it gives, so one drop
 gets one press.
 
 ## Consequences
