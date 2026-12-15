@@ -693,6 +693,14 @@ describe("autoconnect, an attempt that needs a person waits for one", function()
     assert.equals("aws", autoconnect.plan(cfg, wants, {}, 1e6, dropped).id)
   end)
 
+  it("gives it to a stand-in whose own session ended, autoconnect or not", function()
+    -- gp mid-cooldown after a failure, aws its fallback with autoconnect off.
+    local memory = { gp = { attempts = 1, lastTry = 1e6, started = true } }
+    local dropped = { idle = 3, fresh = false, locked = false, sessionEnded = { aws = 1e6 } }
+    assert.is_nil(autoconnect.plan(pair(), wants, memory, 1e6, active))
+    assert.equals("aws", autoconnect.plan(pair(), wants, memory, 1e6, dropped).id)
+  end)
+
   it("does not give it on a locked screen", function()
     local dropped = { idle = 9999, fresh = false, locked = true, sessionEnded = { gp = 1e6 } }
     assert.is_nil(autoconnect.plan(pair(), wants, {}, 1e6, dropped))
