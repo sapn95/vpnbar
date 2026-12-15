@@ -825,7 +825,13 @@ function autoconnect.plan(cfg, states, memory, now, context)
           -- up the preferred connection was never tried again and the machine
           -- stayed on second best. A fallback is there to carry traffic while
           -- the preferred one is unavailable, not to replace the preference.
-          if mayStart and ready and (pressing or not autoconnect.wouldInterrupt(state, context)) then
+          -- A connection whose own session just ended under somebody using it
+          -- has its press (ADR 0056). Its own: the next connection in the
+          -- menu that also wants a login is held as before.
+          local sessionEnded = context ~= nil
+            and type(context.sessionEnded) == "table"
+            and context.sessionEnded[profile.id] ~= nil
+          if mayStart and ready and (pressing or sessionEnded or not autoconnect.wouldInterrupt(state, context)) then
             return {
               id = profile.id,
               verb = "connect",
