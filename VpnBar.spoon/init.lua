@@ -1520,7 +1520,10 @@ function obj:refresh(options)
       if not ok and spentSession then
         self.sessionEnds[plan.id] = spentSession
         self.sessionFailedAt[plan.id] = os.time()
-      elseif spentSession then
+      elseif ok and plan.verb == "connect" then
+        -- Any press that reached the client settles it, the one this press was
+        -- not given for as well: a record kept past it would let the item's
+        -- return hand out a press that has already happened.
         self.sessionFailedAt[plan.id] = nil
       end
       if not ok and spentArrival then
@@ -1703,7 +1706,8 @@ function obj:importFromScutil()
   end
 end
 
-function obj:act(id, verb)
+--- @param done function|nil called with whether the action went through
+function obj:act(id, verb, done)
   local profile = store.get(self.config, id)
   if not profile then
     return
@@ -1727,6 +1731,9 @@ function obj:act(id, verb)
       self:complain(("%s: %s"):format(profile.name, tostring(ok)))
     elseif not ok then
       self:complain(("%s: %s"):format(profile.name, err or "the command failed"))
+    end
+    if done then
+      pcall(done, called and ok and true or false)
     end
     -- The agent needs a moment before its state is worth reading again. Queued
     -- before this job is released, so the mark stays up across the two rather
@@ -2302,7 +2309,22 @@ function obj:dispatch(action)
       -- autoconnect's own attempt: that would make the fallback due on the
       -- next pass and would let the stand-in cleanup take this tunnel down.
       local function press()
-        self:act(action.id, "connect")
+        -- A click that reached the client is the press a session end was
+        -- waiting for (ADR 0056), so that one is used up, with what could
+        -- recreate it. One that met nothing leaves it for the planner.
+        self:act(action.id, "connect", function(ok)
+          if ok then
+            if self.sessionEnds then
+              self.sessionEnds[action.id] = nil
+            end
+            if self.sessionFailedAt then
+              self.sessionFailedAt[action.id] = nil
+            end
+            if self.upAt then
+              self.upAt[action.id] = nil
+            end
+          end
+        end)
         autoconnect.clicked(self.attempts, action.id, os.time())
       end
       if not self:startClient(action.id, press) then
