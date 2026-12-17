@@ -23,12 +23,22 @@ its Connect button. Pressing it at 09:42:02 had the tunnel up at 09:42:09.
 ## Decision
 
 A press that finds no menu-bar item opens the running client instead and
-presses the button in the panel that comes up. Escape, addressed to the client,
-closes the panel again. It closed it both with the client in front and from
-behind another application.
+presses the button in the panel that comes up.
+
+Escape, addressed to the client, closes the panel, with the client in front and
+from behind another application. It goes to whichever window of the client has
+the keyboard, and right after a Connect that can be its login. So:
+
+- After a press that worked, the panel stays up until the connection is where
+  the press wanted it (`work.panelSettled`), for at most two minutes.
+- After a press that found no button, it is closed at once.
+- Nothing is sent when the client already had a window open, or has more than
+  one.
 
 `open` runs only when a process of that name exists (`backends.showCommand`).
-Otherwise it would start a copy beside launchd, which ADR 0048 rules out.
+Otherwise it would start a copy beside launchd, which ADR 0048 rules out. An
+agent that exits between the check and the `open` can still come up as a copy.
+The planner replaces that one once its connection is down.
 
 Reading the state from the panel still needs the item. A read is not worth a
 window coming forward.
@@ -38,6 +48,7 @@ window coming forward.
 - A missing item no longer stops a connect or a disconnect.
 - The press takes the focus for a moment and gives it back, as the press
   through the item does.
+- GlobalProtect's panel stays visible while it connects.
 - The message about a missing item now says that vpnbar opens the window.
 
 ## Not done

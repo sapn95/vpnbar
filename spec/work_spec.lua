@@ -242,3 +242,34 @@ describe("work.withinFreshStart", function()
     end)
   end)
 end)
+
+-- A press without a menu-bar item leaves the panel open: Escape right after a
+-- Connect could close the login it asked for (ADR 0057).
+describe("work.panelSettled", function()
+  local connect = { wanted = "connect", at = 1000 }
+  local disconnect = { wanted = "disconnect", at = 1000 }
+
+  it("leaves the panel alone while a connect is under way", function()
+    for _, state in ipairs({ "login", "connecting", "disconnected", "unknown" }) do
+      assert.is_nil(work.panelSettled(connect, state, 1010), state)
+    end
+    assert.is_nil(work.panelSettled(connect, nil, 1010))
+  end)
+
+  it("closes it once the connection is up", function()
+    assert.equals("close", work.panelSettled(connect, "connected", 1010))
+  end)
+
+  it("closes it once a disconnect has gone through", function()
+    assert.is_nil(work.panelSettled(disconnect, "connected", 1010))
+    assert.is_nil(work.panelSettled(disconnect, "unknown", 1010))
+    assert.equals("close", work.panelSettled(disconnect, "disconnected", 1010))
+    assert.equals("close", work.panelSettled(disconnect, "login", 1010))
+  end)
+
+  it("stops claiming it after two minutes, or when the clock went back", function()
+    assert.equals("close", work.panelSettled(connect, "connected", 1000 + work.PANEL_LEFT_OPEN - 1))
+    assert.equals("forget", work.panelSettled(connect, "connected", 1000 + work.PANEL_LEFT_OPEN))
+    assert.equals("forget", work.panelSettled(connect, "login", 999))
+  end)
+end)
