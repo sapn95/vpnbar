@@ -284,23 +284,46 @@ local function keepingFocus(body)
   return table.unpack(results, 2, results.n)
 end
 
+--- The panels a press without a menu-bar item left open, by client:
+--- { wanted = "connect"|"disconnect", at = seconds }.
+local leftOpen = {}
+
+--- How many windows a client has.
+local function windowCount(app)
+  local element = app and hs.axuielement.applicationElement(app)
+  return #((element and element:attributeValue("AXWindows")) or {})
+end
+
+--- Close the one window a client has, with a key only that client gets. Two
+--- windows mean one of them is not the panel, and then nothing is sent.
+local function closeOnlyWindow(appName)
+  local app = runningApp(appName)
+  if app and windowCount(app) == 1 then
+    hs.eventtap.keyStroke({}, "escape", 0, app)
+  end
+end
+
 --- Open the panel, do something with it, close it again. The same click both
 --- opens and closes it, which is more reliable than sending Escape and does
 --- not depend on which window happens to be focused.
 ---
 --- Without a menu-bar item there is nothing to click, and the client can run
 --- for hours like that. Opening the running application brings up the same
---- panel, and Escape closes it, so a press goes that way instead
+--- panel, so a press goes that way instead
 --- ([ADR 0057](../../docs/adr/0057-connect-without-the-menu-bar-item.md)).
+--- Escape closes that one. It goes to whatever window of the client has the
+--- keyboard, and right after a Connect that can be its login, so a press that
+--- worked leaves the panel up and `closeSettledPanels` closes it later.
 --- @param appName string
 --- @param body function called with the panel's window
---- @param itemOptional boolean|nil true for a press somebody or the planner
----   asked for; a read of the state is not worth a window coming forward
-local function withPanel(appName, body, itemOptional)
+--- @param wanted string|nil "connect" or "disconnect" for a press; a read of
+---   the state passes nothing and is not worth a window coming forward
+local function withPanel(appName, body, wanted)
   local item, err = menuBarItem(appName)
-  if not item and not (itemOptional and runningApp(appName)) then
+  if not item and not (wanted and runningApp(appName)) then
     return nil, err
   end
+  local alreadyOpen = not item and windowCount(runningApp(appName)) > 0
   if item then
     item:performAction("AXPress")
   else
@@ -341,11 +364,32 @@ local function withPanel(appName, body, itemOptional)
 
   if item then
     item:performAction("AXPress")
-  elseif app:isRunning() then
-    -- Addressed to the client, so it cannot reach what somebody is typing in.
-    hs.eventtap.keyStroke({}, "escape", 0, app)
+  elseif alreadyOpen then
+    -- Somebody has this client open, or it is asking for a login. Not ours.
+    leftOpen[appName] = nil
+  elseif result then
+    leftOpen[appName] = { wanted = wanted, at = os.time() }
+  else
+    closeOnlyWindow(appName)
   end
   return result, bodyErr
+end
+
+--- Close the panels that were left open for a press, once the connection is
+--- where the press wanted it.
+--- @param profiles table list
+--- @param states table { [id] = state }
+local function closeSettledPanels(profiles, states)
+  for _, profile in ipairs(profiles) do
+    local left = profile.app and leftOpen[profile.app]
+    local verdict = left and work.panelSettled(left, states[profile.id], os.time())
+    if verdict then
+      leftOpen[profile.app] = nil
+      if verdict == "close" then
+        closeOnlyWindow(profile.app)
+      end
+    end
+  end
 end
 
 --- What the panel says about itself. The state lives in two places — a status
@@ -724,7 +768,7 @@ local function panelPress(appName, verbs)
     end
     target:performAction("AXPress")
     return true, nil
-  end, true)
+  end, verbs[1])
   return ok and true or false, err
 end
 
@@ -1411,6 +1455,7 @@ function obj:refresh(options)
     end
   end
   self.states = states
+  closeSettledPanels(store.list(self.config, true), states)
 
   -- Routes a tunnel left behind when it died without disconnecting. Asked only
   -- when `ifconfig`, which was read for the probes anyway, says some tunnel is

@@ -164,6 +164,29 @@ function work.busy(state, now)
   return true
 end
 
+--- How long a panel left open by a press is still vpnbar's to close. Past it,
+--- an open panel is more likely one somebody opened.
+work.PANEL_LEFT_OPEN = 120
+
+--- What to do about a panel a press left open, because closing it at once
+--- could have closed the login the press asked for
+--- ([ADR 0057](../../docs/adr/0057-connect-without-the-menu-bar-item.md)).
+--- @param left table { wanted = "connect"|"disconnect", at = seconds }
+--- @param state string|nil the connection now
+--- @param now number seconds
+--- @return string|nil "close", "forget" when it is too late to say whose it is,
+---   nothing while the press is still under way
+function work.panelSettled(left, state, now)
+  local age = now - left.at
+  if age < 0 or age >= work.PANEL_LEFT_OPEN then
+    return "forget"
+  end
+  if left.wanted == "connect" then
+    return state == "connected" and "close" or nil
+  end
+  return (state == "disconnected" or state == "login") and "close" or nil
+end
+
 --- A function that runs `body` and hands an error to `report` instead of
 --- raising it.
 ---

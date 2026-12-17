@@ -460,7 +460,9 @@ end
 ---
 --- Only for a client that runs. `open` starts one that does not, and for a
 --- launchd agent that is the copy beside launchd `launchCommand` avoids, so the
---- process is looked for first and the command fails without it
+--- process is looked for first and the command fails without it. An agent that
+--- exits in between can still end up as a copy, and the planner replaces that
+--- one once its connection is down
 --- ([ADR 0057](../../docs/adr/0057-connect-without-the-menu-bar-item.md)).
 --- @param app string
 --- @return string command
