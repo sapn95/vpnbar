@@ -178,7 +178,7 @@ end
 --- @return string
 function statusitem.explain(action)
   local minutes = math.max(1, action.seconds // 60)
-  local lead = ("%s has had no menu-bar item for %d minute%s, so vpnbar cannot press Connect in it."):format(
+  local lead = ("%s has had no menu-bar item for %d minute%s, so vpnbar opens its window to connect."):format(
     action.app,
     minutes,
     minutes == 1 and "" or "s"

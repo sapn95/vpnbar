@@ -287,14 +287,34 @@ end
 --- Open the panel, do something with it, close it again. The same click both
 --- opens and closes it, which is more reliable than sending Escape and does
 --- not depend on which window happens to be focused.
-local function withPanel(appName, body)
+---
+--- Without a menu-bar item there is nothing to click, and the client can run
+--- for hours like that. Opening the running application brings up the same
+--- panel, and Escape closes it, so a press goes that way instead
+--- ([ADR 0057](../../docs/adr/0057-connect-without-the-menu-bar-item.md)).
+--- @param appName string
+--- @param body function called with the panel's window
+--- @param itemOptional boolean|nil true for a press somebody or the planner
+---   asked for; a read of the state is not worth a window coming forward
+local function withPanel(appName, body, itemOptional)
   local item, err = menuBarItem(appName)
-  if not item then
+  if not item and not (itemOptional and runningApp(appName)) then
     return nil, err
   end
-  item:performAction("AXPress")
+  if item then
+    item:performAction("AXPress")
+  else
+    local _, opened = hs.execute(backends.showCommand(appName))
+    if not opened then
+      return nil, err
+    end
+  end
 
-  local element = hs.axuielement.applicationElement(runningApp(appName))
+  local app = runningApp(appName)
+  if not app then
+    return nil, appName .. " is not running"
+  end
+  local element = hs.axuielement.applicationElement(app)
   local window
   for _ = 1, 30 do
     window = (element:attributeValue("AXWindows") or {})[1]
@@ -319,7 +339,12 @@ local function withPanel(appName, body)
     bodyErr = "the " .. appName .. " panel did not open"
   end
 
-  item:performAction("AXPress")
+  if item then
+    item:performAction("AXPress")
+  elseif app:isRunning() then
+    -- Addressed to the client, so it cannot reach what somebody is typing in.
+    hs.eventtap.keyStroke({}, "escape", 0, app)
+  end
   return result, bodyErr
 end
 
@@ -699,7 +724,7 @@ local function panelPress(appName, verbs)
     end
     target:performAction("AXPress")
     return true, nil
-  end)
+  end, true)
   return ok and true or false, err
 end
 

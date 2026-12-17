@@ -233,7 +233,7 @@ end)
 describe("statusitem.explain", function()
   it("names the client, the time and what was tried", function()
     assert.equals(
-      "GlobalProtect has had no menu-bar item for 2 minutes, so vpnbar cannot press Connect in it."
+      "GlobalProtect has had no menu-bar item for 2 minutes, so vpnbar opens its window to connect."
         .. " Restarting Bartender did not bring it back.",
       statusitem.explain({ app = "GlobalProtect", seconds = 130, manager = statusitem.MANAGERS[1] })
     )
@@ -241,7 +241,7 @@ describe("statusitem.explain", function()
 
   it("says that nothing it knows is running", function()
     assert.equals(
-      "GlobalProtect has had no menu-bar item for 1 minute, so vpnbar cannot press Connect in it."
+      "GlobalProtect has had no menu-bar item for 1 minute, so vpnbar opens its window to connect."
         .. " No menu-bar manager that vpnbar knows is running.",
       statusitem.explain({ app = "GlobalProtect", seconds = 60 })
     )

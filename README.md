@@ -302,10 +302,10 @@ Three things follow from the same evening:
 - GlobalProtect is pressed through its menu-bar item. When the agent has run
   for a minute without one and Bartender is running, vpnbar quits Bartender
   and opens it again, once per occurrence and at most once in ten minutes.
-  That is what brought the
-  item back by hand, twice. Without a menu-bar manager it knows, vpnbar only
-  tells you the item is missing. Neither happens while nobody is at the
-  machine.
+  Without a menu-bar manager it knows, vpnbar only tells you the item is
+  missing. Neither happens while nobody is at the machine. Connecting does not
+  wait for the item: while it is missing, vpnbar opens GlobalProtect's window
+  and presses Connect there.
 
 Closing either of these clients ends its session. For the AWS client that was
 always clear, since it is the tunnel's own parent. For GlobalProtect it took a

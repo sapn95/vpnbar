@@ -539,3 +539,24 @@ describe("a client driven through its menu-bar item", function()
     assert.is_false(backends.needsMenuBarItem(nil))
   end)
 end)
+
+-- The client can run for hours without its item, and opening the running
+-- application brings up the same panel (ADR 0057).
+describe("backends.showCommand", function()
+  it("opens a client that runs", function()
+    assert.equals(
+      "/usr/bin/pgrep -x 'GlobalProtect' >/dev/null && /usr/bin/open -a 'GlobalProtect'",
+      backends.showCommand("GlobalProtect")
+    )
+  end)
+
+  it("fails, and opens nothing, for a client that does not", function()
+    -- `open` would start it beside launchd (ADR 0048). The name is one no
+    -- process has, so this runs the real command.
+    assert.is_falsy(os.execute(backends.showCommand("vpnbar no such client")))
+  end)
+
+  it("quotes the name", function()
+    assert.is_truthy(backends.showCommand("It's VPN"):find(backends.shellQuote("It's VPN"), 1, true))
+  end)
+end)
