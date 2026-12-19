@@ -75,7 +75,8 @@ These held up under review and are left for a decision of their own:
 
 - After one press of the preferred connection, the fallback is pressed on the
   next pass. A probe never reads `connecting`, so a connect that takes longer
-  than one refresh looks like a failure.
+  than one refresh looks like a failure. Changed since, in
+  [ADR 0059](0059-a-connect-gets-time-to-arrive.md).
 - A preferred connection held in `login` while somebody types also holds its
   fallback, because no attempt has been made yet.
 - Commands run with `hs.execute` on Hammerspoon's run loop, and a slow one

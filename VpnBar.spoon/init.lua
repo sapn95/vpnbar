@@ -1587,6 +1587,8 @@ function obj:refresh(options)
         then
           self.logger.i(("autoconnect: %s is tried again on the next pass"):format(plan.id))
         end
+      elseif plan.verb == "connect" then
+        autoconnect.reached(self.attempts, plan.id, os.time())
       end
       -- A press that found nothing to press put no login window on screen, so
       -- the one the arrival allows has not happened yet. It is handed back,

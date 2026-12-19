@@ -145,6 +145,10 @@ always-on VPN that is down while the thing meant to bring it up has decided not
 to is the state this is here to remove. One thing does stop it asking, and that
 is a client nobody has open: *Quitting and restarting the clients*, below.
 
+A press that reached its client has thirty seconds to bring the tunnel up before
+the fallback is tried
+([ADR 0059](docs/adr/0059-a-connect-gets-time-to-arrive.md)).
+
 A GlobalProtect press that found no button is tried again on the next pass, once
 until the connection has been up. A click anywhere closes the panel, and that
 says nothing about the VPN

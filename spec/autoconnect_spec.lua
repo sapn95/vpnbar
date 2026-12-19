@@ -359,6 +359,81 @@ describe("autoconnect, backing off", function()
   end)
 end)
 
+describe("autoconnect.reached", function()
+  local down = { aws = "disconnected", alt = "disconnected" }
+
+  -- Measured on 2026-12-19: GlobalProtect was pressed at 11:56:43 and up at
+  -- 11:57:01. Its fallback was pressed in between, at 11:56:53.
+  it("holds the fallback while the connect may still arrive", function()
+    local memory = {}
+    autoconnect.remember(memory, "aws", 1000)
+    autoconnect.reached(memory, "aws", 1000)
+    assert.is_nil(autoconnect.plan(config(), down, memory, 1010))
+    assert.is_nil(autoconnect.plan(config(), down, memory, 1000 + autoconnect.ARRIVAL - 1))
+    assert.same(
+      { id = "alt", verb = "connect", reason = "fallback" },
+      autoconnect.plan(config(), down, memory, 1000 + autoconnect.ARRIVAL)
+    )
+  end)
+
+  it("gives the fallback its turn before the wanted one is due again", function()
+    assert.is_true(autoconnect.ARRIVAL < autoconnect.COOLDOWN)
+  end)
+
+  it("does not outlive the press it was said for", function()
+    local memory = {}
+    autoconnect.remember(memory, "aws", 1000)
+    autoconnect.reached(memory, "aws", 1000)
+    autoconnect.remember(memory, "aws", 2000)
+    assert.equal("alt", autoconnect.plan(config(), down, memory, 2010).id)
+  end)
+
+  it("does not hold the fallback for a client that has been closed since", function()
+    local cfg = assert(store.normalise({
+      profiles = {
+        { id = "gp", name = "GP", backend = "globalprotect", app = "GP", autoconnect = true, fallback = "alt" },
+        { id = "alt", name = "Alt", backend = "scutil", service = "Alt" },
+      },
+    }))
+    local memory = {}
+    autoconnect.remember(memory, "gp", 1000)
+    autoconnect.reached(memory, "gp", 1000)
+    local states = { gp = "disconnected", alt = "disconnected" }
+    assert.is_nil(autoconnect.plan(cfg, states, memory, 1010, { appRunning = { GP = true } }))
+    assert.equal("alt", autoconnect.plan(cfg, states, memory, 1010, { appRunning = { GP = false } }).id)
+  end)
+
+  it("keeps holding it when the screen locks while the connect is on its way", function()
+    local cfg = assert(store.normalise({
+      profiles = {
+        { id = "gp", name = "GP", backend = "globalprotect", app = "GP", autoconnect = true, fallback = "alt" },
+        { id = "alt", name = "Alt", backend = "scutil", service = "Alt" },
+      },
+    }))
+    local memory = {}
+    autoconnect.remember(memory, "gp", 1000)
+    autoconnect.reached(memory, "gp", 1000)
+    local states = { gp = "disconnected", alt = "disconnected" }
+    local locked = { locked = true, appRunning = { GP = true } }
+    assert.is_nil(autoconnect.plan(cfg, states, memory, 1010, locked))
+    assert.equal("alt", autoconnect.plan(cfg, states, memory, 1000 + autoconnect.ARRIVAL, locked).id)
+  end)
+
+  it("counts from the press, not from before it", function()
+    local memory = {}
+    autoconnect.remember(memory, "aws", 1000)
+    autoconnect.reached(memory, "aws", 1008)
+    assert.is_nil(autoconnect.plan(config(), down, memory, 1000 + autoconnect.ARRIVAL))
+    assert.equal("alt", autoconnect.plan(config(), down, memory, 1008 + autoconnect.ARRIVAL).id)
+  end)
+
+  it("marks nothing for a connection nobody asked for", function()
+    local memory = {}
+    autoconnect.reached(memory, "aws", 1000)
+    assert.same({}, memory)
+  end)
+end)
+
 describe("autoconnect.missed", function()
   local down = { aws = "disconnected", alt = "disconnected" }
 
