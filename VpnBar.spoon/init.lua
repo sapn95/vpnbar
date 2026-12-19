@@ -1576,6 +1576,17 @@ function obj:refresh(options)
         -- used to be discarded, and an evening of twenty presses left no
         -- trace of what any of them met.
         self.logger.w(("autoconnect: %s %s failed: %s"):format(plan.verb, plan.id, tostring(err)))
+        -- A click anywhere closes GlobalProtect's panel, and one that came
+        -- before the button was found cost a minute of waiting (ADR 0058).
+        -- Only for a client behind a menu-bar panel: a failure there means
+        -- nothing was pressed. The AWS client's can be a refused connect.
+        if
+          plan.verb == "connect"
+          and backends.needsMenuBarItem(profile)
+          and autoconnect.missed(self.attempts, plan.id)
+        then
+          self.logger.i(("autoconnect: %s is tried again on the next pass"):format(plan.id))
+        end
       end
       -- A press that found nothing to press put no login window on screen, so
       -- the one the arrival allows has not happened yet. It is handed back,

@@ -359,6 +359,65 @@ describe("autoconnect, backing off", function()
   end)
 end)
 
+describe("autoconnect.missed", function()
+  local down = { aws = "disconnected", alt = "disconnected" }
+
+  -- Measured on 2026-12-19: a click closed the panel before its Connect was
+  -- found, and the next press came 62 seconds later. That one worked.
+  it("asks again on the next pass, before the fallback gets a turn", function()
+    local memory = {}
+    autoconnect.remember(memory, "aws", 1000)
+    assert.is_true(autoconnect.missed(memory, "aws"))
+    assert.same({ id = "aws", verb = "connect", reason = "wanted" }, autoconnect.plan(config(), down, memory, 1010))
+  end)
+
+  it("gives one quick retry, and then the backoff and the fallback as usual", function()
+    local memory = {}
+    autoconnect.remember(memory, "aws", 1000)
+    autoconnect.missed(memory, "aws")
+    autoconnect.remember(memory, "aws", 1010)
+    assert.is_false(autoconnect.missed(memory, "aws"))
+    assert.equal("alt", autoconnect.plan(config(), down, memory, 1020).id)
+    autoconnect.remember(memory, "alt", 1020)
+    assert.is_nil(autoconnect.plan(config(), down, memory, 1010 + autoconnect.COOLDOWN - 1))
+    assert.equal("aws", autoconnect.plan(config(), down, memory, 1010 + autoconnect.COOLDOWN).id)
+  end)
+
+  it("gives no second one however many attempts follow", function()
+    local memory = {}
+    autoconnect.remember(memory, "aws", 1000)
+    autoconnect.missed(memory, "aws")
+    for at = 1010, 5010, 1000 do
+      autoconnect.remember(memory, "aws", at)
+      assert.is_false(autoconnect.missed(memory, "aws"))
+    end
+  end)
+
+  it("gives another one once the connection has been up", function()
+    local memory = {}
+    autoconnect.remember(memory, "aws", 1000)
+    autoconnect.missed(memory, "aws")
+    autoconnect.remember(memory, "aws", 1010)
+    autoconnect.succeeded(memory, "aws")
+    autoconnect.remember(memory, "aws", 9000)
+    assert.is_true(autoconnect.missed(memory, "aws"))
+  end)
+
+  it("leaves the turn to the fallback while the retry is held for a login", function()
+    local memory = {}
+    autoconnect.remember(memory, "aws", 1000)
+    autoconnect.missed(memory, "aws")
+    local states = { aws = "login", alt = "disconnected" }
+    assert.equal("alt", autoconnect.plan(config(), states, memory, 1010, { idle = 2 }).id)
+  end)
+
+  it("has nothing to retry for a connection nobody asked for", function()
+    local memory = {}
+    assert.is_false(autoconnect.missed(memory, "aws"))
+    assert.same({}, memory)
+  end)
+end)
+
 describe("autoconnect, more than one candidate", function()
   it("returns one action at a time, in menu order", function()
     local cfg = assert(store.normalise({
