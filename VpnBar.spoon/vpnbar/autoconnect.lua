@@ -49,6 +49,17 @@ autoconnect.IDLE_BEFORE_INTERRUPTING = 60
 --- ([ADR 0026](../../docs/adr/0026-one-at-a-time-outranks-protection.md)).
 autoconnect.ATTEMPTS_BEFORE_FALLBACK = 1
 
+--- Seconds a press that reached its client is given to bring the tunnel up
+--- before the fallback gets a turn.
+---
+--- A probe reads a connect on its way as down, so the next pass, ten seconds
+--- later, took it for a failure and pressed the stand-in on top. Measured on
+--- 2026-12-19, GlobalProtect took 8, 9 and 18 seconds. Shorter than `COOLDOWN`
+--- on purpose: at a minute the preferred connection is due again, and the
+--- stand-in would wait for two
+--- ([ADR 0059](../../docs/adr/0059-a-connect-gets-time-to-arrive.md)).
+autoconnect.ARRIVAL = 30
+
 --- How long to wait before the next attempt, given how many have already
 --- failed. Doubles from `COOLDOWN`, then stops at `COOLDOWN_CEILING` and stays
 --- there: 1, 2, 4, 8 minutes, then every 15 for as long as it takes.
@@ -116,6 +127,26 @@ function autoconnect.missed(memory, id)
   entry.lastTry = nil
   entry.retry = "due"
   return true
+end
+
+--- Record that the press just remembered reached its client, so a tunnel may be
+--- on its way and the fallback waits for it (`ARRIVAL`). A press that failed is
+--- never marked, and its fallback is due at once.
+---
+--- The time is its own, not `lastTry`: that one is from before the press, and
+--- a press on a busy machine has taken eight seconds.
+--- @param memory table
+--- @param id string
+--- @param now number seconds, after the press
+function autoconnect.reached(memory, id, now)
+  if memory[id] then
+    memory[id].reachedAt = now
+  end
+end
+
+local function arriving(memory, id, now)
+  local entry = memory[id]
+  return entry ~= nil and entry.reachedAt ~= nil and now - entry.reachedAt < autoconnect.ARRIVAL
 end
 
 --- Record a Connect somebody clicked.
@@ -889,7 +920,14 @@ function autoconnect.plan(cfg, states, memory, now, context)
           -- many times it has been asked, so its stand-in gets its turn now
           -- rather than after a failure that will never be recorded. Everywhere
           -- else the threshold stands: one real attempt first.
+          -- An attempt that reached the client is given time to arrive first,
+          -- also when the screen locks meanwhile: that stops the next press,
+          -- not the tunnel on its way. A closed client brings up nothing.
+          local closed = not autoconnect.mayStart(profile, context)
           local exhausted = not mayStart or attempts >= autoconnect.ATTEMPTS_BEFORE_FALLBACK
+          if not closed and arriving(memory, profile.id, now) then
+            exhausted = false
+          end
           if wantsFallback and exhausted then
             local fallback = store.get(cfg, profile.fallback)
             local fallbackState = states[profile.fallback] or "unknown"
