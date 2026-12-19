@@ -63,3 +63,4 @@ whether their idea was considered or simply missed.
 | [0055](0055-an-arrival-press-that-found-nothing-is-not-spent.md) | An arrival press that found nothing is not spent |
 | [0056](0056-a-session-that-ends-gets-a-press.md) | A session that ends gets a press |
 | [0057](0057-connect-without-the-menu-bar-item.md) | Connect without the menu-bar item |
+| [0058](0058-a-press-that-met-nothing-is-retried-at-once.md) | A press that met nothing is retried at once |

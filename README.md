@@ -136,7 +136,7 @@ route reaches it either
 ## Connecting on its own, and falling back
 
 A connection set to **Connect automatically** is asked to come up whenever it
-is down — at most one per refresh, never more than once a minute. After one
+is down — at most one per refresh, and normally no more than once a minute. After one
 try it moves to its **fallback**, if that one is not already up or on its way
 up. It never stops. The gap between attempts doubles instead, from one minute up to
 fifteen, and stays there for as long as it takes
@@ -144,6 +144,11 @@ fifteen, and stays there for as long as it takes
 always-on VPN that is down while the thing meant to bring it up has decided not
 to is the state this is here to remove. One thing does stop it asking, and that
 is a client nobody has open: *Quitting and restarting the clients*, below.
+
+A GlobalProtect press that found no button is tried again on the next pass, once
+until the connection has been up. A click anywhere closes the panel, and that
+says nothing about the VPN
+([ADR 0058](docs/adr/0058-a-press-that-met-nothing-is-retried-at-once.md)).
 
 A connection that has been **connecting** for two minutes is planned from as
 though it were down. Until then it is left alone, because asking again presses

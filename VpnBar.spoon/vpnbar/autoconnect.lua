@@ -83,7 +83,39 @@ end
 --- @param id string
 --- @param now number seconds
 function autoconnect.remember(memory, id, now)
-  memory[id] = { attempts = attemptsFor(memory, id) + 1, lastTry = now, started = true }
+  local entry = memory[id] or {}
+  -- The quick retry stands in for the press that met nothing, so the two count
+  -- as one attempt and the wait after them is the wait after one.
+  local due = entry.retry == "due"
+  memory[id] = {
+    attempts = attemptsFor(memory, id) + (due and 0 or 1),
+    lastTry = now,
+    started = true,
+    retry = entry.retry and "spent" or nil,
+  }
+end
+
+--- Record that the press just remembered met nothing to press.
+---
+--- It never reached the client, so waiting out the backoff before asking again
+--- answers nothing: the connection is due on the next pass. Once, until it has
+--- been up or its history is forgotten. A panel that keeps offering no button
+--- would otherwise be opened every ten seconds.
+---
+--- The attempt still counts. A retry that is held, for a login window while
+--- somebody types, then leaves the turn to the fallback as before
+--- ([ADR 0058](../../docs/adr/0058-a-press-that-met-nothing-is-retried-at-once.md)).
+--- @param memory table
+--- @param id string
+--- @return boolean due whether a quick retry was given
+function autoconnect.missed(memory, id)
+  local entry = memory[id]
+  if entry == nil or entry.retry then
+    return false
+  end
+  entry.lastTry = nil
+  entry.retry = "due"
+  return true
 end
 
 --- Record a Connect somebody clicked.
