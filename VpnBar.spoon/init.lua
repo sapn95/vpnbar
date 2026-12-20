@@ -1372,18 +1372,29 @@ function obj:refresh(options)
   self.upAt = self.upAt or {}
   self.sessionEnds = self.sessionEnds or {}
   self.sessionFailedAt = self.sessionFailedAt or {}
+  self.arrivalServed = self.arrivalServed or {}
   local readAt = os.time()
   for _, profile in ipairs(store.list(self.config, true)) do
     local id, state = profile.id, states[profile.id]
     if state == "connected" then
       self.upAt[id] = readAt
       self.sessionFailedAt[id] = nil
+      self.arrivalServed[id] = true
     end
     if options.autoconnect then
       if autoconnect.sessionEnded(self.upAt[id], state, readAt) then
         self.upAt[id] = nil
         self.sessionEnds[id] = readAt
         self.logger.i(("autoconnect: %s needs a login after being up; it gets one press now"):format(id))
+      elseif
+        self.sessionEnds[id] == nil
+        and autoconnect.arrivalOwed(profile, state, self.lastFreshStart, self.arrivalServed[id], readAt)
+      then
+        -- The press of the arrival itself, kept past its twenty seconds for a
+        -- client that took longer to say it needs a login (ADR 0060). Counted
+        -- from the arrival, so a login that shows up late gets only the rest.
+        self.sessionEnds[id] = self.lastFreshStart
+        self.logger.i(("autoconnect: %s needs a login since the arrival; it gets one press now"):format(id))
       end
       local since = self.sessionEnds[id]
       if since and (state ~= "login" or readAt - since >= autoconnect.SESSION_END_WINDOW) then
@@ -1589,6 +1600,7 @@ function obj:refresh(options)
         end
       elseif plan.verb == "connect" then
         autoconnect.reached(self.attempts, plan.id, os.time())
+        self.arrivalServed[plan.id] = true
       end
       -- A press that found nothing to press put no login window on screen, so
       -- the one the arrival allows has not happened yet. It is handed back,
@@ -2406,6 +2418,9 @@ function obj:dispatch(action)
             if self.upAt then
               self.upAt[action.id] = nil
             end
+            if self.arrivalServed then
+              self.arrivalServed[action.id] = true
+            end
           end
         end)
         autoconnect.clicked(self.attempts, action.id, os.time())
@@ -2723,6 +2738,7 @@ function obj:start()
       -- fifteen seconds after the wake had held it for a locked screen.
       self.lastFreshStart = now
       self.freshSpent = false
+      self.arrivalServed = {}
       self.arrivalFailedAt, self.arrivalFailedApp = nil, nil
     end
     if not arrival then
@@ -2736,6 +2752,7 @@ function obj:start()
     end
     self.lastFreshStart = now
     self.freshSpent = false
+    self.arrivalServed = {}
     self.arrivalFailedAt, self.arrivalFailedApp = nil, nil
     -- Failures from before the lid closed say nothing about the network on
     -- the other side of it, so autoconnect starts again from nothing.
