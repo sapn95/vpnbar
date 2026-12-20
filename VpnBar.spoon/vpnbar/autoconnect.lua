@@ -477,6 +477,32 @@ function autoconnect.sessionEnded(upAt, current, now)
   return since >= 0 and since < autoconnect.SESSION_END_WINDOW
 end
 
+--- Is this connection still owed the press a wake or an unlock allows?
+---
+--- That press had twenty seconds, and GlobalProtect can need longer to admit
+--- that its session is over. Measured on 2026-12-20: the Mac was unlocked at
+--- 10:13:35, the agent retried the old session by itself and offered no Connect,
+--- and only at 10:14:32 it gave up and logged out. The connection then read
+--- `login` under somebody typing, and nothing pressed Connect.
+---
+--- So the press stays owed for as long as a session end's does, until one has
+--- reached the client or the connection has been up. Only for a client behind a
+--- menu-bar panel: its cookie usually logs it back in without a window, and the
+--- AWS client's login opens the browser
+--- ([ADR 0060](../../docs/adr/0060-the-arrival-press-stays-owed.md)).
+--- @param profile table
+--- @param state string the state read now
+--- @param arrivedAt number|nil when somebody last woke or unlocked the Mac
+--- @param served boolean|nil whether the connection has had its press, or been up, since
+--- @param now number
+--- @return boolean
+function autoconnect.arrivalOwed(profile, state, arrivedAt, served, now)
+  if served or not backends.needsMenuBarItem(profile) then
+    return false
+  end
+  return autoconnect.sessionEnded(arrivedAt, state, now)
+end
+
 --- How long a switch keeps asking, and how often.
 ---
 --- A switch is a person saying "this one, now". For ten minutes after the

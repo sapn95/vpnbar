@@ -65,3 +65,4 @@ whether their idea was considered or simply missed.
 | [0057](0057-connect-without-the-menu-bar-item.md) | Connect without the menu-bar item |
 | [0058](0058-a-press-that-met-nothing-is-retried-at-once.md) | A press that met nothing is retried at once |
 | [0059](0059-a-connect-gets-time-to-arrive.md) | A connect gets time to arrive |
+| [0060](0060-the-arrival-press-stays-owed.md) | The arrival press stays owed |

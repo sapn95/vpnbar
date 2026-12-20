@@ -1057,6 +1057,50 @@ describe("autoconnect.sessionEnded", function()
   end)
 end)
 
+-- Unlocked at 10:13:35 on 2026-12-20; GlobalProtect gave up its old session at
+-- 10:14:32, long after the twenty seconds of the arrival (ADR 0060).
+describe("autoconnect.arrivalOwed", function()
+  local gp = { id = "gp", name = "GP", backend = "globalprotect", app = "GP", autoconnect = true }
+  local aws = { id = "aws", name = "AWS", backend = "awsvpn", app = "AWS VPN Client", autoconnect = true }
+
+  it("keeps the press for a login that shows up a minute after the unlock", function()
+    assert.is_true(autoconnect.arrivalOwed(gp, "login", 1000, nil, 1057))
+  end)
+
+  it("keeps it as long as a session end's, and no longer", function()
+    assert.is_true(autoconnect.arrivalOwed(gp, "login", 1000, nil, 1000 + autoconnect.SESSION_END_WINDOW - 1))
+    assert.is_false(autoconnect.arrivalOwed(gp, "login", 1000, nil, 1000 + autoconnect.SESSION_END_WINDOW))
+  end)
+
+  it("is over once a press reached the client or the connection was up", function()
+    assert.is_false(autoconnect.arrivalOwed(gp, "login", 1000, true, 1057))
+  end)
+
+  it("is for a connection that needs a login, after an arrival", function()
+    assert.is_false(autoconnect.arrivalOwed(gp, "disconnected", 1000, nil, 1057))
+    assert.is_false(autoconnect.arrivalOwed(gp, "login", nil, nil, 1057))
+  end)
+
+  it("is not for the AWS client, whose login opens the browser", function()
+    assert.is_false(autoconnect.arrivalOwed(aws, "login", 1000, nil, 1057))
+  end)
+
+  it("presses once the backoff of the two that met nothing is over", function()
+    local cfg = assert(store.normalise({ profiles = { gp } }))
+    local memory = {}
+    autoconnect.remember(memory, "gp", 1004)
+    autoconnect.missed(memory, "gp")
+    autoconnect.remember(memory, "gp", 1015)
+    autoconnect.missed(memory, "gp")
+    local typing = { idle = 1, fresh = false, locked = false }
+    local owed = { idle = 1, fresh = false, locked = false, sessionEnded = { gp = 1064 } }
+    local login = { gp = "login" }
+    assert.is_nil(autoconnect.plan(cfg, login, memory, 1075, typing))
+    assert.is_nil(autoconnect.plan(cfg, login, memory, 1074, owed))
+    assert.equals("gp", autoconnect.plan(cfg, login, memory, 1075, owed).id)
+  end)
+end)
+
 describe("autoconnect.arrived", function()
   it("is a connection that was down and is now up", function()
     assert.is_true(autoconnect.arrived("disconnected", "connected"))

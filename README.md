@@ -180,6 +180,12 @@ silently and is held only while nobody is at the machine, and then only if
 reaching it means pressing a window
 ([ADR 0029](docs/adr/0029-an-attempt-that-needs-a-person-waits-for-one.md)).
 
+For GlobalProtect that one press stays open for five minutes after the wake or
+the unlock, until it has reached the client. After a long sleep the agent first
+retries its old session, offers no Connect while it does, and can take a minute
+to say that it needs a login
+([ADR 0060](docs/adr/0060-the-arrival-press-stays-owed.md)).
+
 Anything that makes the old failures meaningless puts it back on the fast path:
 the connection comes up, the Mac wakes, somebody unlocks it, or you toggle the
 setting. An unlock counts because a machine that has been sitting locked has had
