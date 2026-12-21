@@ -363,7 +363,11 @@ local function withPanel(appName, body, wanted)
   end
 
   if item then
-    item:performAction("AXPress")
+    -- The click that closes the panel opens one that is already gone, and a
+    -- click elsewhere closes it at any time.
+    if windowCount(app) > 0 then
+      item:performAction("AXPress")
+    end
   elseif alreadyOpen then
     -- Somebody has this client open, or it is asking for a login. Not ours.
     leftOpen[appName] = nil
@@ -739,28 +743,47 @@ end
 --- Disconnect depends on the state the agent is in.
 local function panelPress(appName, verbs)
   local ok, err = withPanel(appName, function(window)
-    local target = findPressable(window, verbs)
-    if not target then
-      local popup = walk(window, function(element)
+    -- The panel can be a window before there is anything in it. Read once,
+    -- right after an unlock, it had neither the button nor the menu, and the
+    -- press failed on a client that did offer Connect (ADR 0062). So it is
+    -- looked at until one of the two is there, and the menu alone counts only
+    -- on a second look, in case it is drawn before the button.
+    local target, popup
+    local menuSeen = false
+    settle(function()
+      local panel = windowsOf(appName)[1] or window
+      target = findPressable(panel, verbs)
+      if target then
+        return target
+      end
+      popup = walk(panel, function(element)
         return element:attributeValue("AXRole") == "AXPopUpButton" and element or nil
       end)
-      if popup then
-        popup:performAction("AXShowMenu")
-        for _ = 1, 20 do
-          target = findPressable(popup, verbs)
-          if target then
-            break
-          end
-          hs.timer.usleep(100000)
+      if popup and menuSeen then
+        return popup
+      end
+      menuSeen = popup ~= nil
+      return nil
+    end)
+    if not target and not popup then
+      return nil, ("the %s panel stayed empty"):format(appName)
+    end
+    if not target then
+      popup:performAction("AXShowMenu")
+      for _ = 1, 20 do
+        target = findPressable(popup, verbs)
+        if target then
+          break
         end
-        -- Addressed to the agent. Sent to nowhere in particular, this went to
-        -- whatever had the keyboard, which by now was somebody's editor. An
-        -- agent that has gone gets no Escape at all: a nil application posts
-        -- it system-wide, which is the same thing.
-        local agent = runningApp(appName)
-        if not target and agent then
-          hs.eventtap.keyStroke({}, "escape", 0, agent)
-        end
+        hs.timer.usleep(100000)
+      end
+      -- Addressed to the agent. Sent to nowhere in particular, this went to
+      -- whatever had the keyboard, which by now was somebody's editor. An
+      -- agent that has gone gets no Escape at all: a nil application posts
+      -- it system-wide, which is the same thing.
+      local agent = runningApp(appName)
+      if not target and agent then
+        hs.eventtap.keyStroke({}, "escape", 0, agent)
       end
     end
     if not target then
