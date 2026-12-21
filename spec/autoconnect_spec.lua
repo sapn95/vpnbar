@@ -739,6 +739,55 @@ describe("autoconnect, a takedown that failed", function()
     assert.is_not_nil(takedowns.aws)
   end)
 
+  it("is kept across a read that failed", function()
+    -- `unknown` says nothing about the tunnel, so the backoff stands.
+    local takedowns = {}
+    autoconnect.takedownFailed(takedowns, "alt", 1000)
+    autoconnect.settleTakedowns(takedowns, { alt = "unknown" })
+    autoconnect.settleTakedowns(takedowns, { alt = "connected" })
+    assert.is_true(autoconnect.takedownHeld(takedowns, "alt", 1020))
+    assert.equals(1, takedowns.alt.failures)
+  end)
+
+  it("does not let the pass it skips start a stand-in that a tunnel outranks", function()
+    -- P is down and cooling off, its stand-in F is ranked last, A and B are up
+    -- and B's takedown is held. Starting F would add a third tunnel that A
+    -- outranks, for the supersede to take down again.
+    local cfg = exclusive(assert(store.normalise({
+      profiles = {
+        { id = "p", name = "P", backend = "scutil", service = "p", order = 10, autoconnect = true, fallback = "f" },
+        { id = "a", name = "A", backend = "scutil", service = "a", order = 20 },
+        { id = "b", name = "B", backend = "scutil", service = "b", order = 30 },
+        { id = "f", name = "F", backend = "scutil", service = "f", order = 40 },
+      },
+    })))
+    local memory, takedowns = {}, {}
+    autoconnect.remember(memory, "p", 980)
+    autoconnect.takedownFailed(takedowns, "b", 1000)
+    local states = { p = "disconnected", a = "connected", b = "connected", f = "disconnected" }
+    assert.is_nil(autoconnect.plan(cfg, states, memory, 1010, { takedowns = takedowns }))
+
+    -- The same without B: A alone outranks F, and nothing was held to get here.
+    states.b = "disconnected"
+    assert.is_nil(autoconnect.plan(cfg, states, memory, 1010, { takedowns = takedowns }))
+  end)
+
+  it("still starts a stand-in that outranks the tunnel that is up", function()
+    local cfg = exclusive(assert(store.normalise({
+      profiles = {
+        { id = "p", name = "P", backend = "scutil", service = "p", order = 10, autoconnect = true, fallback = "f" },
+        { id = "f", name = "F", backend = "scutil", service = "f", order = 20 },
+        { id = "x", name = "X", backend = "scutil", service = "x", order = 30 },
+      },
+    })))
+    local memory = {}
+    autoconnect.remember(memory, "p", 980)
+    assert.same(
+      { id = "f", verb = "connect", reason = "fallback" },
+      autoconnect.plan(cfg, { p = "disconnected", f = "disconnected", x = "connected" }, memory, 1010, {})
+    )
+  end)
+
   it("does not hold for longer than it earned when the clock went back", function()
     local takedowns = {}
     autoconnect.takedownFailed(takedowns, "alt", 1000)
