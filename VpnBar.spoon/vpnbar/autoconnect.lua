@@ -242,7 +242,10 @@ end
 function autoconnect.settleTakedowns(memory, states)
   for id in pairs(memory) do
     local state = states[id]
-    if state ~= "connected" and state ~= "connecting" then
+    -- Only a state that says down. `unknown` is a read that failed, and a
+    -- tunnel behind it may well be up still: forgetting there would restart
+    -- the backoff on the next read that says connected.
+    if state == nil or state == "disconnected" or state == "login" then
       memory[id] = nil
     end
   end
@@ -726,6 +729,25 @@ function autoconnect.plan(cfg, states, memory, now, context)
     return autoconnect.takedownHeld(takedowns, id, now)
   end
 
+  -- With one at a time on, a tunnel that is up holds down every connection
+  -- ranked below it: starting one would only hand the supersede its next
+  -- target. The connect loop applies this to the connection it asks for; the
+  -- stand-in it reaches for needs it as well (ADR 0061).
+  local function outranked(id)
+    if not settings.exclusive then
+      return false
+    end
+    for _, other in ipairs(order) do
+      if other.id == id then
+        return false
+      end
+      if isUp(states[other.id]) then
+        return true
+      end
+    end
+    return false
+  end
+
   -- Tidying up comes first, and before anything is started: two tunnels to the
   -- same place is not twice the connectivity, it is one routing table with an
   -- argument in it.
@@ -1020,7 +1042,12 @@ function autoconnect.plan(cfg, states, memory, now, context)
             --
             -- And startable, for the same reasons the preferred one has to be:
             -- a stand-in whose client somebody closed is not a stand-in.
-            if fallback and isDown(fallbackState) and autoconnect.mayStartNow(fallback, context) then
+            if
+              fallback
+              and isDown(fallbackState)
+              and not outranked(fallback.id)
+              and autoconnect.mayStartNow(fallback, context)
+            then
               local fallbackAttempts = attemptsFor(memory, profile.fallback)
               local fallbackLast = lastTryFor(memory, profile.fallback)
               local fallbackReady = fallbackLast == nil

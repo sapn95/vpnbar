@@ -29,9 +29,14 @@ then two, four, eight and fifteen. While it waits, the planner passes over it
 
 - The record is forgotten as soon as the connection reads down, however it went
   down (`autoconnect.settleTakedowns`), on a wake or an unlock that counts as an
-  arrival, and on the menu's way back after **Disconnect everything**.
+  arrival, and on the menu's way back after **Disconnect everything**. A read
+  that failed (`unknown`) keeps it, because the tunnel behind it may still be up.
 - A held takedown holds only its own connection. Another extra tunnel is still
   taken down on that pass.
+- With *Only one connection at a time* on, a stand-in is not started while a
+  tunnel ranked above it is up. The connect loop already held the connection it
+  asks for to that rule, and its stand-in now follows it as well. Without it, a
+  held takedown let the pass go on to start a third tunnel.
 - It is kept apart from the connect attempts, so a failed takedown never delays
   a connect, and a connect never resets a takedown's backoff.
 - Not persisted, like the other session-only memory.
@@ -43,8 +48,11 @@ then two, four, eight and fifteen. While it waits, the planner passes over it
   refuses to close one. They stayed up together before as well, with the window
   brought up every ten seconds on top.
 - A held takedown no longer ends the pass, so the steps after it run. With *Only
-  one connection at a time* on, none of them starts a connection ranked below
-  one that is up.
+  one connection at a time* on, none of them starts a connection or a stand-in
+  ranked below one that is up.
+- That last rule also changes a case without any held takedown: a stand-in
+  ranked below a tunnel that is up used to be started, and was superseded on the
+  next pass.
 
 ## Not done
 
