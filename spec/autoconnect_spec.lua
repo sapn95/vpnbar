@@ -670,6 +670,83 @@ describe("autoconnect, only one connection at a time", function()
   end)
 end)
 
+describe("autoconnect, a takedown that failed", function()
+  local function exclusive(cfg)
+    return assert(store.setSettings(cfg, { exclusive = true }))
+  end
+  local both = { aws = "connected", alt = "connected" }
+
+  it("is asked again after the backoff and not on the next pass", function()
+    -- 21.12.2026: the AWS client offered no Disconnect, and was asked eleven
+    -- times in 100 seconds, its window brought up for every one.
+    local cfg, takedowns = exclusive(config()), {}
+    local plan = autoconnect.plan(cfg, both, {}, 1000, { takedowns = takedowns })
+    assert.same({ id = "alt", verb = "supersede", reason = "outranked by aws" }, plan)
+
+    autoconnect.takedownFailed(takedowns, "alt", 1000)
+    assert.is_nil(autoconnect.plan(cfg, both, {}, 1010, { takedowns = takedowns }))
+    assert.is_nil(autoconnect.plan(cfg, both, {}, 1000 + autoconnect.COOLDOWN - 1, { takedowns = takedowns }))
+    assert.same(plan, autoconnect.plan(cfg, both, {}, 1000 + autoconnect.COOLDOWN, { takedowns = takedowns }))
+  end)
+
+  it("backs off further with every failure, the way a connect does", function()
+    local takedowns = {}
+    autoconnect.takedownFailed(takedowns, "alt", 1000)
+    autoconnect.takedownFailed(takedowns, "alt", 1060)
+    assert.equals(2, takedowns.alt.failures)
+    assert.is_true(autoconnect.takedownHeld(takedowns, "alt", 1060 + autoconnect.cooldown(2) - 1))
+    assert.is_false(autoconnect.takedownHeld(takedowns, "alt", 1060 + autoconnect.cooldown(2)))
+  end)
+
+  it("holds only the connection it failed on", function()
+    local cfg = exclusive(assert(store.normalise({
+      profiles = {
+        { id = "a", name = "A", backend = "scutil", service = "a", order = 10 },
+        { id = "b", name = "B", backend = "scutil", service = "b", order = 20 },
+        { id = "c", name = "C", backend = "scutil", service = "c", order = 30 },
+      },
+    })))
+    local takedowns = {}
+    autoconnect.takedownFailed(takedowns, "b", 1000)
+    local plan = autoconnect.plan(cfg, { a = "connected", b = "connected", c = "connected" }, {}, 1010, {
+      takedowns = takedowns,
+    })
+    assert.same({ id = "c", verb = "supersede", reason = "outranked by a" }, plan)
+  end)
+
+  it("holds a switch's supersede and the stand-in's disconnect as well", function()
+    local takedowns = {}
+    autoconnect.takedownFailed(takedowns, "aws", 1000)
+    local switching = { preferred = "alt", switching = { id = "alt", since = 990 }, takedowns = takedowns }
+    assert.is_nil(autoconnect.plan(exclusive(config()), both, {}, 1010, switching))
+
+    local memory = {}
+    autoconnect.remember(memory, "alt", 500)
+    assert.same(
+      { id = "alt", verb = "disconnect", reason = "superseded" },
+      autoconnect.plan(config(), both, memory, 1010, {})
+    )
+    autoconnect.takedownFailed(takedowns, "alt", 1000)
+    assert.is_nil(autoconnect.plan(config(), both, memory, 1010, { takedowns = takedowns }))
+  end)
+
+  it("is forgotten once the tunnel is down, whoever closed it", function()
+    local takedowns = {}
+    autoconnect.takedownFailed(takedowns, "alt", 1000)
+    autoconnect.takedownFailed(takedowns, "aws", 1000)
+    autoconnect.settleTakedowns(takedowns, { alt = "disconnected", aws = "connecting" })
+    assert.is_nil(takedowns.alt)
+    assert.is_not_nil(takedowns.aws)
+  end)
+
+  it("does not hold for longer than it earned when the clock went back", function()
+    local takedowns = {}
+    autoconnect.takedownFailed(takedowns, "alt", 1000)
+    assert.is_false(autoconnect.takedownHeld(takedowns, "alt", 900))
+    assert.is_false(autoconnect.takedownHeld(nil, "alt", 1000))
+  end)
+end)
+
 describe("autoconnect, fallbacks switched off", function()
   local function noFallbacks(cfg)
     return assert(store.setSettings(cfg, { fallback = false }))
