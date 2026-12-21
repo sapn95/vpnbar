@@ -200,6 +200,54 @@ function autoconnect.forget(memory, id)
   memory[id] = nil
 end
 
+--- Record that a takedown, a `supersede` or a `disconnect`, failed.
+---
+--- The planner asks for it again on every pass for as long as the tunnel reads
+--- as up, and a client that offers no Disconnect offers none ten seconds later
+--- either. On 2026-12-21 the AWS client was asked eleven times in 100 seconds,
+--- its window brought up for every one. A takedown now backs off on `cooldown`,
+--- the way a connect does
+--- ([ADR 0061](../../docs/adr/0061-a-takedown-that-failed-backs-off.md)).
+--- @param memory table owned by the caller, keyed by profile id; not `attempts`
+--- @param id string
+--- @param now number seconds
+function autoconnect.takedownFailed(memory, id, now)
+  local entry = memory[id]
+  memory[id] = { failures = (entry and entry.failures or 0) + 1, lastTry = now }
+end
+
+--- Is the takedown of this connection still waiting out its backoff?
+---
+--- A clock that went back answers no, so a correction across a wake cannot hold
+--- a takedown for longer than the backoff it earned.
+--- @param memory table|nil
+--- @param id string
+--- @param now number seconds
+--- @return boolean
+function autoconnect.takedownHeld(memory, id, now)
+  local entry = memory and memory[id]
+  if entry == nil then
+    return false
+  end
+  local since = now - entry.lastTry
+  return since >= 0 and since < autoconnect.cooldown(entry.failures)
+end
+
+--- Forget the failed takedowns of every connection that is no longer up.
+---
+--- Whatever refused to close it is over once it is closed, by this menu or any
+--- other way, and the next time it is up for taking down it starts from nothing.
+--- @param memory table
+--- @param states table id -> state, as read this pass
+function autoconnect.settleTakedowns(memory, states)
+  for id in pairs(memory) do
+    local state = states[id]
+    if state ~= "connected" and state ~= "connecting" then
+      memory[id] = nil
+    end
+  end
+end
+
 --- Would an automatic connect of a connection in this state need a person who
 --- is not there to be asked?
 ---
@@ -635,7 +683,7 @@ end
 ---   `ranked`, plus `appRunning` and `quitByHand`, see `mayStart`, plus
 ---   `agentLoaded`, see `agentMissing`, plus `unrouted`, the tunnels that have
 ---   been up and carrying nothing for long enough to count, and `renews`, see
----   `renewDue`
+---   `renewDue`, and `takedowns`, see `takedownHeld`
 --- @return table|nil { id, verb = "connect"|"disconnect"|"supersede"|"renew"|"load", reason },
 ---   and for a `load` the `key` to remember the attempt under
 function autoconnect.plan(cfg, states, memory, now, context)
@@ -670,6 +718,14 @@ function autoconnect.plan(cfg, states, memory, now, context)
     return state == "connected" or state == "connecting"
   end
 
+  -- A takedown that failed waits out its backoff (`takedownHeld`). Held, it is
+  -- passed over rather than planned again, so a client that offers no
+  -- Disconnect is not opened on every pass.
+  local takedowns = context and context.takedowns or nil
+  local function takedownWaits(id)
+    return autoconnect.takedownHeld(takedowns, id, now)
+  end
+
   -- Tidying up comes first, and before anything is started: two tunnels to the
   -- same place is not twice the connectivity, it is one routing table with an
   -- argument in it.
@@ -695,7 +751,7 @@ function autoconnect.plan(cfg, states, memory, now, context)
   -- autoconnect then brings back.
   if not away and preferred and states[preferred] == "connected" and autoconnect.switching(preferred, context, now) then
     for _, profile in ipairs(order) do
-      if profile.id ~= preferred and isUp(states[profile.id]) then
+      if profile.id ~= preferred and isUp(states[profile.id]) and not takedownWaits(profile.id) then
         return { id = profile.id, verb = "supersede", reason = "switched to " .. preferred }
       end
     end
@@ -716,7 +772,7 @@ function autoconnect.plan(cfg, states, memory, now, context)
         -- and nobody is using either of them. The pass after the unlock sorts
         -- it out, under somebody who can see it happen (ADR 0042). The rule
         -- that keeps a lower-ranked connection from *starting* is untouched.
-        if not away and profile.id ~= best.id and states[best.id] == "connected" then
+        if not away and profile.id ~= best.id and states[best.id] == "connected" and not takedownWaits(profile.id) then
           return { id = profile.id, verb = "supersede", reason = "outranked by " .. best.id }
         end
       end
@@ -729,7 +785,7 @@ function autoconnect.plan(cfg, states, memory, now, context)
       if not away and profile.autoconnect and states[profile.id] == "connected" then
         for _, other in ipairs(order) do
           local extra = other.id ~= profile.id and states[other.id] == "connected" and not other.protected
-          if extra and other.id == profile.fallback and startedByUs(other.id) then
+          if extra and other.id == profile.fallback and startedByUs(other.id) and not takedownWaits(other.id) then
             return { id = other.id, verb = "disconnect", reason = "superseded" }
           end
         end

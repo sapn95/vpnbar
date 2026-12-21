@@ -226,6 +226,12 @@ before. Switched off, the older and narrower rule stands: only the stand-in
 autoconnect started for this very connection
 ([ADR 0015](docs/adr/0015-one-at-a-time-is-a-setting-not-a-rule.md)).
 
+A takedown that fails is asked again after one minute, then two, four, eight and
+fifteen, and not on every pass. A client that offers no Disconnect offers none
+ten seconds later either, and every ask brings its window up. Once the tunnel is
+down, however it went, it starts again from nothing
+([ADR 0061](docs/adr/0061-a-takedown-that-failed-backs-off.md)).
+
 ## Switch to the other one
 
 The first row of the menu is **Switch to** followed by the other connection's

@@ -1466,6 +1466,8 @@ function obj:refresh(options)
     end
   end
   self.states = states
+  -- A tunnel that is down owes no takedown, whoever closed it (ADR 0061).
+  autoconnect.settleTakedowns(self.takedowns, states)
   closeSettledPanels(store.list(self.config, true), states)
 
   -- Routes a tunnel left behind when it died without disconnecting. Asked only
@@ -1521,6 +1523,7 @@ function obj:refresh(options)
       paused = self.paused,
       unrouted = self.unrouted,
       renews = self.renews,
+      takedowns = self.takedowns,
     }
     -- Whether launchd still has each agent, which the process list cannot say
     -- (ADR 0048). Measured only here, where the planner may act on it.
@@ -1587,6 +1590,19 @@ function obj:refresh(options)
         -- used to be discarded, and an evening of twenty presses left no
         -- trace of what any of them met.
         self.logger.w(("autoconnect: %s %s failed: %s"):format(plan.verb, plan.id, tostring(err)))
+        -- A takedown that failed is asked again after a backoff rather than on
+        -- the next pass: a client with no Disconnect on offer has none ten
+        -- seconds later either, and every ask brings its window up (ADR 0061).
+        if plan.verb == "supersede" or plan.verb == "disconnect" then
+          autoconnect.takedownFailed(self.takedowns, plan.id, os.time())
+          self.logger.i(
+            ("autoconnect: %s %s is asked again in %d s"):format(
+              plan.verb,
+              plan.id,
+              math.floor(autoconnect.cooldown(self.takedowns[plan.id].failures))
+            )
+          )
+        end
         -- A click anywhere closes GlobalProtect's panel, and one that came
         -- before the button was found cost a minute of waiting (ADR 0058).
         -- Only for a client behind a menu-bar panel: a failure there means
@@ -2255,6 +2271,7 @@ function obj:resumeAll()
   self.paused = false
   self.quitByHand = {}
   autoconnect.forget(self.attempts)
+  autoconnect.forget(self.takedowns)
   -- The exemption a wake or an unlock grants, in which one login window may
   -- come up. The disconnect logged GlobalProtect out, so it now reads as
   -- `login`, and without it the click on this row counted as somebody typing
@@ -2615,6 +2632,9 @@ function obj:init()
   -- that clears them.
   self.routeMemory = {}
   self.unrouted, self.unroutedMemory, self.renews = {}, {}, {}
+  -- The takedowns that failed, and when, so one that keeps failing backs off
+  -- (ADR 0061). Not persisted: a restart is a fresh look at what is up.
+  self.takedowns = {}
   -- When each connection started saying `connecting`, so a handshake that never
   -- finishes can be told from one that is still going
   -- (ADR 0036). Not persisted: a restart is a fresh handshake.
@@ -2757,6 +2777,7 @@ function obj:start()
     -- Failures from before the lid closed say nothing about the network on
     -- the other side of it, so autoconnect starts again from nothing.
     autoconnect.forget(self.attempts)
+    autoconnect.forget(self.takedowns)
     -- Several looks over the first quarter minute rather than one at the
     -- instant of the wake, when there is no route yet — see work.WAKE_READS.
     -- All of them are claimed now, which is what keeps the mark moving from
