@@ -2797,7 +2797,7 @@ function obj:start()
       )
     end
     -- Waking a locked Mac fires both, so the second one is the same arrival.
-    local arrival = work.freshStart(self.lastFreshStart, now)
+    local arrival = work.freshStart(self.lastFreshStart, now, self.slept)
     if event == watcher.screensDidUnlock then
       self.locked = false
       -- The arrival window reopens on every unlock, debounced or not. The

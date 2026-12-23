@@ -34,6 +34,11 @@ Otherwise the looks still run, with autoconnect as before, but leave the mark
 alone. The console says so once per unlock: `unlocked without a sleep: the last
 read is N s old, so the mark keeps showing it`.
 
+A sleep always makes a new arrival, even inside the debounce of
+`work.freshStart`. A wake a few seconds after an unlock without a sleep then
+runs its own looks under the mark, and does not leave the sleep on record for
+the next unlock.
+
 ## Also measured: a locked screen offers nothing to press
 
 The same day GlobalProtect's twelve-hour session ended at 11:41:12 on a locked

@@ -104,6 +104,12 @@ describe("work.freshStart", function()
     assert.is_false(work.freshStart(1000, 1000 + work.FRESH_START_DEBOUNCE - 1))
   end)
 
+  it("counts a wake after a sleep as its own arrival, however soon it comes", function()
+    assert.is_true(work.freshStart(1000, 1003, true))
+    assert.is_false(work.freshStart(1000, 1003, false))
+    assert.is_true(work.freshStart(nil, 1000, true))
+  end)
+
   it("lets the next real one through once the schedule has had its time", function()
     assert.is_true(work.freshStart(1000, 1000 + work.FRESH_START_DEBOUNCE))
     assert.is_true(work.freshStart(1000, 5000))
