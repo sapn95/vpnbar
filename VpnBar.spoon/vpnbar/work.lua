@@ -43,15 +43,6 @@ work.WAKE_READS = {
 --- connection a second attempt inside the minute it is supposed to wait.
 work.FRESH_START_DEBOUNCE = 20
 
---- Is this wake or unlock far enough from the last one to count as its own
---- fresh start?
----
---- Waking a locked Mac produces both events, seconds apart, in whichever order
---- the person types their password. They are one arrival and are worth one
---- schedule.
---- @param lastAt number|nil when the last fresh start was handled
---- @param now number seconds
---- @return boolean
 --- Is `now` still inside the window the last fresh start opened?
 ---
 --- The other side of `freshStart`: that one asks whether an event counts as a
@@ -98,7 +89,26 @@ function work.reopensArrival(failedAt, now)
   return since >= 0 and since < work.ARRIVAL_RETRY
 end
 
-function work.freshStart(lastAt, now)
+--- Is this wake or unlock far enough from the last one to count as its own
+--- fresh start?
+---
+--- Waking a locked Mac produces both events, seconds apart, in whichever order
+--- the person types their password. They are one arrival and are worth one
+--- schedule.
+---
+--- A sleep since the last one always makes a new arrival. An unlock without a
+--- sleep runs its looks without the busy mark, and a sleep a few seconds later
+--- would otherwise be swallowed by the debounce: the wake would schedule no
+--- looks of its own, and the mark could show the tunnel from before the sleep
+--- (ADR 0063).
+--- @param lastAt number|nil when the last fresh start was handled
+--- @param now number seconds
+--- @param slept boolean|nil whether the Mac slept since then
+--- @return boolean
+function work.freshStart(lastAt, now, slept)
+  if slept then
+    return true
+  end
   if type(lastAt) ~= "number" or type(now) ~= "number" then
     return true
   end
