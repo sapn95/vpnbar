@@ -1341,15 +1341,21 @@ end
 --- `work` is the backstop for everything that manages to escape even that.
 --- @param options table|nil passed to `refresh`
 --- @param delay number|nil seconds, default none
-function obj:refreshSoon(options, delay)
-  work.begin(self.work, os.time())
-  self:paint()
+--- @param quiet boolean|nil read without holding the busy mark, for a read
+---   that only confirms what the mark already shows (ADR 0063)
+function obj:refreshSoon(options, delay, quiet)
+  if not quiet then
+    work.begin(self.work, os.time())
+    self:paint()
+  end
   hs.timer.doAfter(delay or 0, function()
     if not self.running then
       -- Quit while this was waiting. A read after that would run commands for a
       -- menu that is no longer there, and the wake schedule queues three of them
       -- at a time.
-      work.finish(self.work)
+      if not quiet then
+        work.finish(self.work)
+      end
       return
     end
     -- Guarded the same way as the timer, so a failure here comes with the line
@@ -1359,7 +1365,9 @@ function obj:refreshSoon(options, delay)
     end, function(err)
       self.logger.e("refresh failed: " .. err)
     end)()
-    work.finish(self.work)
+    if not quiet then
+      work.finish(self.work)
+    end
     self:paint()
   end)
 end
@@ -1489,6 +1497,8 @@ function obj:refresh(options)
     end
   end
   self.states = states
+  -- What an unlock asks to know whether the mark is still current (ADR 0063).
+  self.lastReadAt = os.time()
   -- A tunnel that is down owes no takedown, whoever closed it (ADR 0061).
   autoconnect.settleTakedowns(self.takedowns, states)
   closeSettledPanels(store.list(self.config, true), states)
@@ -2766,10 +2776,26 @@ function obj:start()
       self.locked = true
       return
     end
+    -- Whether the mark has to wait for the looks after the next arrival. Only
+    -- a sleep makes what it shows old; a locked screen on a Mac that stayed
+    -- awake was read every interval (ADR 0063).
+    if event == watcher.systemWillSleep then
+      self.slept = true
+      return
+    end
     if event ~= watcher.systemDidWake and event ~= watcher.screensDidUnlock then
       return
     end
     local now = os.time()
+    local quiet = not work.arrivalHoldsMark(self.slept, self.lastReadAt, now, self.interval)
+    if quiet then
+      self.logger.i(
+        ("%s without a sleep: the last read is %d s old, so the mark keeps showing it"):format(
+          event == watcher.screensDidUnlock and "unlocked" or "woke",
+          now - self.lastReadAt
+        )
+      )
+    end
     -- Waking a locked Mac fires both, so the second one is the same arrival.
     local arrival = work.freshStart(self.lastFreshStart, now)
     if event == watcher.screensDidUnlock then
@@ -2789,10 +2815,11 @@ function obj:start()
       -- the timer, that only worked because the interval is shorter than the
       -- window, and nothing pins the two together.
       if event == watcher.screensDidUnlock then
-        self:refreshSoon({ autoconnect = true }, 2)
+        self:refreshSoon({ autoconnect = true }, 2, quiet)
       end
       return
     end
+    self.slept = false
     self.lastFreshStart = now
     self.freshSpent = false
     self.arrivalServed = {}
@@ -2803,13 +2830,15 @@ function obj:start()
     autoconnect.forget(self.takedowns)
     -- Several looks over the first quarter minute rather than one at the
     -- instant of the wake, when there is no route yet — see work.WAKE_READS.
-    -- All of them are claimed now, which is what keeps the mark moving from
-    -- the moment the screen comes back until the state has settled.
+    -- After a sleep all of them are claimed now, which is what keeps the mark
+    -- moving from the moment the screen comes back until the state has
+    -- settled. After an unlock the Mac stayed awake through they only confirm
+    -- what the mark shows, and leave it alone (ADR 0063).
     -- Which of these may put a login window on screen is decided in `refresh`
     -- from `lastFreshStart`, so the whole window after the arrival counts and
     -- not one read of it.
     for _, read in ipairs(work.WAKE_READS) do
-      self:refreshSoon({ autoconnect = read.autoconnect == true }, read.after)
+      self:refreshSoon({ autoconnect = read.autoconnect == true }, read.after, quiet)
     end
   end)
   self.wake:start()

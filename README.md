@@ -27,6 +27,9 @@ the state once the work is done. On a machine with an always-on tunnel that is t
 difference between an icon that means something and one that reads `connected`
 from login to shutdown
 ([ADR 0017](docs/adr/0017-the-mark-says-when-it-is-working.md)).
+An unlock on a Mac that stayed awake does not count as a wake: the timer read the
+tunnels while the screen was locked, so the mark keeps showing what it read
+([ADR 0063](docs/adr/0063-an-unlock-without-a-sleep-keeps-the-mark.md)).
 
 ```text
 ●2                        ← two tunnels up: the mark, plus a count
