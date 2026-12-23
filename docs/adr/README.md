@@ -68,3 +68,4 @@ whether their idea was considered or simply missed.
 | [0060](0060-the-arrival-press-stays-owed.md) | The arrival press stays owed |
 | [0061](0061-a-takedown-that-failed-backs-off.md) | A takedown that failed backs off |
 | [0062](0062-the-panel-is-read-once-it-has-something-in-it.md) | The panel is read once it has something in it |
+| [0063](0063-an-unlock-without-a-sleep-keeps-the-mark.md) | An unlock without a sleep keeps the mark |

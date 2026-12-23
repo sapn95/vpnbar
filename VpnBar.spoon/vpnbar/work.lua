@@ -113,6 +113,38 @@ function work.freshStart(lastAt, now)
   return since >= work.FRESH_START_DEBOUNCE
 end
 
+--- How many of the timer's reads may be missing before the states shown count
+--- as old. Three: a read can take a few seconds, and two late ones are not yet
+--- a sleep.
+work.READS_MISSED = 3
+
+--- Do the looks after an arrival hold the busy mark?
+---
+--- They do after a sleep: the last read is from before it, a tunnel does not
+--- survive one, and the mark should not claim a connection nobody has seen
+--- since. They do not after an unlock the Mac stayed awake through. The timer
+--- kept reading while the screen was locked, so what the mark shows is ten
+--- seconds old at most. Covering it with the busy mark for the next quarter
+--- minute showed an empty padlock over a tunnel that had been up the whole
+--- time (ADR 0063). A last read older than a few intervals
+--- counts as a sleep, whatever the events said, because a timer that did not
+--- run read nothing.
+--- @param slept boolean whether the Mac went to sleep since the last arrival
+--- @param lastReadAt number|nil when the states were last read
+--- @param now number seconds
+--- @param interval number|nil seconds between the timer's reads
+--- @return boolean
+function work.arrivalHoldsMark(slept, lastReadAt, now, interval)
+  if slept then
+    return true
+  end
+  if type(lastReadAt) ~= "number" or type(now) ~= "number" then
+    return true
+  end
+  local since = now - lastReadAt
+  return since < 0 or since > work.READS_MISSED * (interval or 10)
+end
+
 --- @return table owned by the caller, passed back to every function here
 function work.new()
   return { count = 0 }
