@@ -13,7 +13,7 @@ asked for it to be taken down. The Hammerspoon console logged this eleven times,
 every ten seconds from 09:15:25 to 09:17:05:
 
 ```text
-autoconnect: supersede aws failed: AWS VPN Client offers no Disconnect on a row called sbb
+autoconnect: supersede aws failed: AWS VPN Client offers no Disconnect on a row called work
 ```
 
 A connect that fails waits out a backoff. A takedown that failed recorded
