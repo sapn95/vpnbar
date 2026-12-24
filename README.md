@@ -721,7 +721,9 @@ write the rule, not the example.
 
 Half of that is enforced. `scripts/leak-lint.sh` runs in CI and in `make lint`,
 and fails on any IPv4 address in the tree that is not from a documentation range
-or one of the private prefixes the file names one by one. Private space used to
+or one of the private prefixes the file names one by one. A prefix written the
+way a route table abbreviates it, `10.9.9/24`, is read as the network it stands
+for and judged by the same list. Private space used to
 be allowed as a class, and that is the hole two live addresses came through: an
 address a VPN hands out is a 10.x address, so a route table copied off this
 machine passed a lint that was looking for public ones. Files nobody has added
