@@ -743,12 +743,23 @@ route_add_host() {
 # keys inside a probe, and the CLI runs where no parser can be assumed. A
 # `reach` that is not a dotted IPv4 address is skipped before `route` sees it,
 # so a hostname costs no DNS lookup and nothing is read as a flag.
+#
+# A `cidr` is read the way the Spoon reads it (`parse.inCidr`): blanks round
+# the address, the slash and the length mean nothing, and one address alone is
+# a /32. This used to know the first spelling only. One address was then no
+# range at all, so the tunnel that held it was not the named one and lost the
+# aggregates ADR 0049 keeps. And the list is split at blanks, so a slash with
+# blanks round it stood there alone, as a range that every address is in, and
+# spared any tunnel that carried the reach. A value that still has a blank in
+# it after that is no range the Spoon accepts, and is dropped.
 reach_interfaces() {
   local config="${HOME}/.config/vpnbar/profiles.json"
   [ -f "${config}" ] || return 0
   local cidrs reach netif
   cidrs="$( { grep -o '"cidr"[[:space:]]*:[[:space:]]*"[^"]*"' "${config}" 2>/dev/null || true; } |
-    sed -e 's/.*"\([^"]*\)"$/\1/' -e 's#\\/#/#g' | tr '\n' ' ')"
+    sed -e 's/.*"\([^"]*\)"$/\1/' -e 's#\\/#/#g' \
+      -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#[[:space:]]*/[[:space:]]*#/#' -e '/[[:space:]]/d' |
+    tr '\n' ' ')"
   [ -n "${cidrs// /}" ] || return 0
   { grep -o '"reach"[[:space:]]*:[[:space:]]*"[^"]*"' "${config}" 2>/dev/null || true; } |
     sed 's/.*"\([^"]*\)"$/\1/' |
@@ -767,9 +778,11 @@ reach_interfaces() {
         name == want && $1 == "inet" {
           n = split(cidrs, list, " ")
           for (i = 1; i <= n; i++) {
-            if (split(list[i], c, "/") != 2) { continue }
+            parts = split(list[i], c, "/")
+            if (parts == 1) { c[2] = 32 } else if (parts != 2) { continue }
+            if (c[2] !~ /^[0-9]+$/ || c[2] + 0 > 32 || ip(c[1]) < 0 || ip($2) < 0) { continue }
             size = 2 ^ (32 - c[2])
-            if (ip($2) >= 0 && int(ip($2) / size) == int(ip(c[1]) / size)) { print want; exit }
+            if (int(ip($2) / size) == int(ip(c[1]) / size)) { print want; exit }
           }
         }
       '

@@ -1355,6 +1355,68 @@ give_utun6_the_probe_address() {
   [[ "$output" == *"No live tunnel has claimed the private address space."* ]]
 }
 
+# The same config with the probe's range spelled another way. The Spoon reads
+# all of these (`parse.inCidr`), and the menu writes the slash escaped.
+write_reach_config_with() {
+  mkdir -p "${HOME}/.config/vpnbar"
+  printf '{"profiles":[{"id":"gp","probe":{"cidr":"%s","interface":"utun","reach":"10.0.0.10"}}]}\n' "$1" \
+    >"${HOME}/.config/vpnbar/profiles.json"
+}
+
+@test "a probe range that is one address spares the tunnel that holds it" {
+  # One address alone is a /32, the docs say so. Read as no range at all, the
+  # named tunnel lost the aggregates GlobalProtect installs only once.
+  stub_one_greedy_tunnel
+  give_utun6_the_probe_address
+  write_reach_config_with '10.11.13.5'
+  printf '%s\n' '10.0.0.10|10.0.0.0|255.0.0.0|198.51.100.1|utun6' >"${NET_ROUTE_GET}"
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No live tunnel has claimed the private address space."* ]]
+  [[ "$output" != *"route -n delete"* ]]
+}
+
+@test "a probe range that is one address spares no tunnel that holds another" {
+  stub_one_greedy_tunnel
+  give_utun6_the_probe_address
+  write_reach_config_with '10.11.13.9'
+  printf '%s\n' '10.0.0.10|10.0.0.0|255.0.0.0|198.51.100.1|utun6' >"${NET_ROUTE_GET}"
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"3 route(s) send the private address space into a live tunnel"* ]]
+}
+
+@test "blanks round the slash of a probe range change nothing" {
+  stub_one_greedy_tunnel
+  give_utun6_the_probe_address
+  printf '%s\n' '10.0.0.10|10.0.0.0|255.0.0.0|198.51.100.1|utun6' >"${NET_ROUTE_GET}"
+  write_reach_config_with ' 10.11.13.0 \/ 24 '
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No live tunnel has claimed the private address space."* ]]
+  # A range the tunnel is not in. The slash used to stand alone in the list,
+  # as a range of its own that every address is in.
+  write_reach_config_with '10.9.9.0 \/ 24'
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"3 route(s) send the private address space into a live tunnel"* ]]
+}
+
+@test "a probe range that is not one spares nothing" {
+  # What the Spoon refuses is no range here either: a length past 32, a
+  # length that is no number, an address that is not one.
+  stub_one_greedy_tunnel
+  give_utun6_the_probe_address
+  printf '%s\n' '10.0.0.10|10.0.0.0|255.0.0.0|198.51.100.1|utun6' >"${NET_ROUTE_GET}"
+  local bad
+  for bad in '10.11.13.0\/33' '10.11.13.0\/' '10.11.13\/24' '10.11 .13.0\/24'; do
+    write_reach_config_with "${bad}"
+    run "${SCRIPT}" clean --dry-run
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"3 route(s) send the private address space into a live tunnel"* ]]
+  done
+}
+
 @test "a reach that is not an address is never handed to route" {
   stub_one_greedy_tunnel
   give_utun6_the_probe_address
