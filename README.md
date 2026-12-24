@@ -123,15 +123,17 @@ and the next connect will open a SAML window rather than a tunnel
 ## Tunnels that must stay up
 
 Not every VPN in the menu is one you are allowed to drop. A profile with
-`"protected": true` can never be disconnected from here, and can always be
+`"protected": true` offers no **Disconnect**, and can always be
 connected — the protection points one way. Up, the row reports and is greyed
 out; down, it offers a single click to bring it back.
 
 That direction matters: a tunnel that must stay up is exactly the one worth
 bringing back automatically, and exactly the one that should have a fallback
 when it will not come. Enforced in the menu *and* in the backend, so no other
-route reaches it either
+click reaches a disconnect either
 ([ADR 0008](docs/adr/0008-an-always-on-vpn-is-protected-from-being-disconnected.md)).
+Four things take such a connection down on purpose, and
+[the configuration page](docs/configuration.md#protected) names them.
 
 ## Connecting on its own, and falling back
 
@@ -209,9 +211,9 @@ a few dozen fast tests rather than an afternoon of waiting
 ## Only one at a time
 
 **Connections → Settings** has two switches. *Only one connection at a time*
-stops autoconnect starting a second tunnel while one is up, and takes down any
-extra it started. *Use fallbacks* turns the fallback step off, so the loop
-keeps asking for the connection you actually chose.
+stops autoconnect starting a second tunnel while one is up, and takes down
+every tunnel but the one ranked highest. *Use fallbacks* turns the fallback
+step off, so the loop keeps asking for the connection you actually chose.
 
 *Only one connection at a time* means it. The connection ranked highest stays
 up and every other tunnel is taken down, whoever opened it and whether or not it
@@ -220,9 +222,12 @@ decide which one survives, and both rows now say so
 ([ADR 0026](docs/adr/0026-one-at-a-time-outranks-protection.md)).
 
 Protection is narrowed rather than removed. The closing is asked for under its
-own verb that no menu item can produce, so **Disconnect**, **Force disconnect**
-and **Disconnect everything** go on refusing a protected connection exactly as
-before. Switched off, the older and narrower rule stands: only the stand-in
+own verb that no menu item can produce, so **Disconnect** and **Force
+disconnect** go on refusing a protected connection exactly as before.
+**Disconnect everything** takes protected connections down as well, which is a
+decision of its own
+([ADR 0041](docs/adr/0041-everything-means-everything.md)). Switched off, the
+older and narrower rule stands: only the stand-in
 autoconnect started for this very connection
 ([ADR 0015](docs/adr/0015-one-at-a-time-is-a-setting-not-a-rule.md)).
 

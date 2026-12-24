@@ -697,8 +697,8 @@ function menu.build(cfg, states, preferred, quitByHand, paused, unrouted, offlin
       {
         title = "Only one connection at a time",
         checked = settings.exclusive,
-        tooltip = "Autoconnect never starts a second tunnel, and takes down extras it started. "
-          .. "A connection you opened yourself is reported, never closed.",
+        tooltip = "The connection ranked highest stays up and every other tunnel is taken down, "
+          .. "whoever opened it and whether or not it is protected.",
         action = { kind = "toggleSetting", setting = "exclusive" },
       },
       {
