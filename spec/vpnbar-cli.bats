@@ -1166,6 +1166,64 @@ stub_one_dead_tunnel() {
   [[ "$output" == *"still there"* ]]
 }
 
+# The rows macOS keeps beside a tunnel's own: scoped ones, flagged `I`, which
+# serve only what is already bound to the interface. A tunnel that is down has
+# them in the table like the rest, in both families.
+stub_scoped_rows_on_the_dead_tunnel() {
+  stub_one_dead_tunnel
+  {
+    printf '%s\n' 'inet default            link#22            UCSIg               utun4'
+    printf '%s\n' 'inet 224.0.0/4          link#22            UmCSI               utun4'
+    printf '%s\n' 'inet6 default           fe80::%utun4       UGcIg               utun4'
+    printf '%s\n' 'inet6 fe80::%utun4/64   fe80::1234%utun4   UcI                 utun4'
+    printf '%s\n' 'inet6 ff00::/8          fe80::1234%utun4   UmCI                utun4'
+    printf '%s\n' 'inet6 default           fe80::1%en0        UGcg                en0'
+  } >>"${NET_ROUTES}"
+}
+
+@test "clean writes no delete for a scoped route of a tunnel that is down" {
+  # A delete that names no scope cannot mean a scoped row. It is looked up by
+  # destination, and for `default` that finds the route the machine is still
+  # working on. So the whole of what it would run is written out here.
+  stub_scoped_rows_on_the_dead_tunnel
+  run "${SCRIPT}" clean --stranded --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"3 route(s) point at a tunnel that is down"* ]]
+  local commands
+  commands="$(printf '%s\n' "$output" | grep 'sudo route' | sed 's/ *$//')"
+  [ "${commands}" = "$(printf '%s\n' \
+    '  sudo route -n delete -inet -net 10 198.51.100.225' \
+    '  sudo route -n delete -inet -host 203.0.113.29 198.51.100.225' \
+    '  sudo route -n delete -inet -net 192.168.1.0/24 -interface utun4')" ]
+  [[ "$output" != *"default"* ]]
+  [[ "$output" != *"224.0.0/4"* ]]
+  [[ "$output" != *"inet6"* ]]
+}
+
+@test "clean keeps the machine's default routes when the dead tunnel has scoped ones" {
+  stub_scoped_rows_on_the_dead_tunnel
+  run "${SCRIPT}" clean --stranded --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"The route table is clean."* ]]
+  # Every call that changed the table, argument for argument.
+  [ "$(cat "${NET_ROUTE_CALLS}")" = "$(printf '%s\n' \
+    '-n delete -inet -net 10 198.51.100.225' \
+    '-n delete -inet -host 203.0.113.29 198.51.100.225' \
+    '-n delete -inet -net 192.168.1.0/24 -interface utun4')" ]
+  # The route stub deletes by destination and asks nothing about the gateway,
+  # which is what a delete without a scope does. A `default` handed to it
+  # would have taken these two.
+  grep -q '^inet default .* en0$' "${NET_ROUTES}"
+  grep -q '^inet6 default .* en0$' "${NET_ROUTES}"
+}
+
+@test "doctor does not count a scoped route as one left behind" {
+  printf '%s\n' 'utun4: flags=8050<POINTOPOINT,RUNNING,MULTICAST> mtu 1380' >>"${NET_IFCONFIG}"
+  printf '%s\n' 'inet6 default           fe80::%utun4       UGcIg               utun4' >>"${NET_ROUTES}"
+  run "${SCRIPT}" doctor
+  [[ "$output" == *"no routes left behind by a tunnel that is down"* ]]
+}
+
 @test "doctor fails on routes left behind and names the command" {
   stub_one_dead_tunnel
   run "${SCRIPT}" doctor
@@ -1246,6 +1304,43 @@ stub_one_greedy_tunnel() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"point at a tunnel that is down"* ]]
   [[ "$output" == *"No live tunnel has claimed the private address space."* ]]
+}
+
+# A second client that wants `10` while another tunnel already has it: macOS
+# installs that one scoped, and it carries only what is bound to its tunnel.
+stub_a_scoped_aggregate_on_another_tunnel() {
+  printf '%s\n' 'utun9: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1500' >>"${NET_IFCONFIG}"
+  printf '%s\n' 'inet 10                 10.11.12.13        UGScI               utun9' >>"${NET_ROUTES}"
+}
+
+@test "a scoped aggregate on a live tunnel is not a claim on the private space" {
+  stub_a_scoped_aggregate_on_another_tunnel
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No live tunnel has claimed the private address space."* ]]
+  [[ "$output" != *"route -n delete"* ]]
+  # Nor is it a claim that is kept for a reach, which is the doctor's other
+  # sentence about a tunnel that holds an aggregate.
+  run "${SCRIPT}" doctor
+  [[ "$output" == *"no live tunnel has claimed the private address space"* ]]
+  [[ "$output" != *"utun9"* ]]
+}
+
+@test "clean takes the unscoped aggregates and writes no delete for a scoped one" {
+  # The delete for the scoped `10` would name the same destination as the
+  # first tunnel's and no scope, so it could only ever mean the first one's.
+  stub_one_greedy_tunnel
+  stub_a_scoped_aggregate_on_another_tunnel
+  run "${SCRIPT}" clean --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"3 route(s) send the private address space into a live tunnel"* ]]
+  local commands
+  commands="$(printf '%s\n' "$output" | grep 'sudo route' | sed 's/ *$//')"
+  [ "${commands}" = "$(printf '%s\n' \
+    '  sudo route -n delete -inet -net 10 198.51.100.1' \
+    '  sudo route -n delete -inet -net 172.16/12 198.51.100.1' \
+    '  sudo route -n delete -inet -net 192.168.0/16 198.51.100.1')" ]
+  [[ "$output" != *"utun9"* ]]
 }
 
 @test "doctor fails on the private space going into a live tunnel" {

@@ -51,6 +51,31 @@ delete is indistinguishable from the cable being pulled out. The default route
 on a physical interface, which is the route still working while all this is
 happening, is not a candidate under any reading.
 
+## A scoped route is left where it is, added 2026-12-24
+
+`netstat` flags a scoped route `I`, and a tunnel has a few of them beside its
+own: a `default` in the IPv6 table, which every tunnel on this machine has, the
+multicast rows, and the aggregate of a second client that wanted a prefix
+another tunnel already held. They stay in the table of a tunnel that is down
+like the rest, and they are not swept up.
+
+Two reasons. Such a row carries only traffic already bound to its interface
+([ADR 0047](0047-a-tunnel-that-carries-nothing.md)), so it is never what sends
+an address into the dead tunnel, and removing it repairs nothing. And the
+delete this command writes cannot name it. Read from the kernel's routing code
+and not measured on this machine: a `route delete` without `-ifscope` is looked
+up among the unscoped routes by destination and mask, and the gateway is not
+compared. So it fails, or it removes the unscoped route to the same
+destination. For a scoped `default` that is the default route the machine is
+still working on, the one the section above says is not a candidate under any
+reading.
+
+The count in the dialog leaves them out as well, so it is a number the sweep
+can bring to nothing. Deleting them with `-ifscope` was the other way to put it
+right. It was not taken: nothing is gained by removing a route nothing uses,
+and it would be a new command run as root that has never been run on this
+machine.
+
 ## Why the route table is read every time
 
 The first version asked `ifconfig` first and read the route table only when it

@@ -268,14 +268,28 @@ function routes.isDown(interfaces, name)
   return interface == nil or interface.up ~= true
 end
 
+--- Is this a scoped row, one flagged `I`?
+---
+--- The same reading as in `routes.interfaceFor`: such a row serves traffic
+--- already bound to its interface and no ordinary lookup ends at it.
+local function isScoped(route)
+  return type(route.flags) == "string" and route.flags:find("I", 1, true) ~= nil
+end
+
 --- The routes that point at a tunnel which is down.
+---
+--- Scoped rows are left out, as `vpnbar clean` leaves them out: they send
+--- nothing into the dead tunnel that was not bound to it already, and the
+--- command has no delete that names one. Counting them would put a number in
+--- the dialog that the sweep can never bring to zero, and every tunnel on this
+--- machine has one in the IPv6 table.
 --- @param parsed table from `routes.parse`
 --- @param interfaces table from `parse.ifconfigInterfaces`
 --- @return table list of routes, table list of interface names
 function routes.stranded(parsed, interfaces)
   local stranded, seen, names = {}, {}, {}
   for _, route in ipairs(parsed or {}) do
-    if routes.isDown(interfaces, route.netif) then
+    if routes.isDown(interfaces, route.netif) and not isScoped(route) then
       stranded[#stranded + 1] = route
       if not seen[route.netif] then
         seen[route.netif] = true
