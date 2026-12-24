@@ -1166,9 +1166,10 @@ stub_one_dead_tunnel() {
   [[ "$output" == *"still there"* ]]
 }
 
-# The rows macOS keeps beside a tunnel's own: scoped ones, flagged `I`, which
-# serve only what is already bound to the interface. A tunnel that is down has
-# them in the table like the rest, in both families.
+# Scoped rows, flagged `I`, on the tunnel that is down, in both families: a
+# `default` as every tunnel on this machine has in the IPv6 table, and
+# the link-local and multicast rows beside it. They serve only what is already
+# bound to the interface.
 stub_scoped_rows_on_the_dead_tunnel() {
   stub_one_dead_tunnel
   {
@@ -1306,8 +1307,8 @@ stub_one_greedy_tunnel() {
   [[ "$output" == *"No live tunnel has claimed the private address space."* ]]
 }
 
-# A second client that wants `10` while another tunnel already has it: macOS
-# installs that one scoped, and it carries only what is bound to its tunnel.
+# An aggregate in the scoped form the route specs model, on a second tunnel
+# that is up. It carries only what is bound to that tunnel.
 stub_a_scoped_aggregate_on_another_tunnel() {
   printf '%s\n' 'utun9: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1500' >>"${NET_IFCONFIG}"
   printf '%s\n' 'inet 10                 10.11.12.13        UGScI               utun9' >>"${NET_ROUTES}"
