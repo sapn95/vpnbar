@@ -32,7 +32,16 @@ set -euo pipefail
 # 255.255.0.0, and anything in 255/8 is reserved: it is not a host anywhere, so
 # it cannot be one of his.
 readonly ALLOWED='^(0\.0\.0\.0$|127\.|169\.254\.|255\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|22[4-9]\.|23[0-9]\.|10\.0\.0\.|10\.9\.9\.|10\.11\.1[23]\.|172\.16\.0\.|192\.168\.[01]\.)'
-readonly PATTERN='[0-9]{1,3}(\.[0-9]{1,3}){3}'
+# Two spellings. An address has four octets. A route table abbreviates: `netstat
+# -rn` leaves the trailing zero octets of a network out and writes its prefix
+# length, so a prefix copied out of the table is two or three numbers and a
+# slash, and the first spelling never sees it. Two such prefixes stood in
+# comments here until this pattern read them.
+#
+# The four-octet spelling is first, and grep takes the leftmost match, so a
+# prefix written out in full is still read as its address and not from its
+# second octet on.
+readonly PATTERN='[0-9]{1,3}(\.[0-9]{1,3}){3}|[0-9]{1,3}(\.[0-9]{1,3}){1,2}/[0-9]{1,2}'
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -96,7 +105,20 @@ while IFS= read -r -d '' file && IFS= read -r -d '' hit; do
   line="${hit%%:*}"
   address="${hit#*:}"
   [ -n "${address}" ] || continue
-  if ! grep -qE "${ALLOWED}" <<<"${address}"; then
+  # An abbreviated prefix is judged as the network it stands for, with the
+  # octets it leaves out put back as zeroes. So the same list decides, and
+  # nothing is allowed in the short spelling that is refused in the long one.
+  judged="${address}"
+  case "${address}" in
+    */*)
+      judged="${address%%/*}"
+      case "${judged}" in
+        *.*.*) judged="${judged}.0" ;;
+        *) judged="${judged}.0.0" ;;
+      esac
+      ;;
+  esac
+  if ! grep -qE "${ALLOWED}" <<<"${judged}"; then
     printf '%s:%s: %s is neither a documentation nor a private address\n' "${file}" "${line}" "${address}" >&2
     found=1
   fi

@@ -609,8 +609,8 @@ stale_routes() {
 # The whole of the private address space, as netstat spells it and as anybody
 # would write it.
 #
-# An enumeration, not a pattern. "Starts with 10." matches 10.241.168/23, which
-# is a prefix the tunnel is entitled to and which this list ends in a delete
+# An enumeration, not a pattern. "Starts with 10." matches 10.9.9/24, which is
+# a prefix the tunnel is entitled to and which this list ends in a delete
 # for. Only the three aggregates themselves are in it.
 #
 # IPv4 only. The equivalent in IPv6 would be the unique local prefixes, and no

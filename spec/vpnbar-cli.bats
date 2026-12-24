@@ -1808,7 +1808,7 @@ stub_an_interface_route_aggregate() {
 @test "doctor fails on a network extension that is running but not approved" {
   # The state a VPN cannot recover from, as `systemextensionsctl list` prints
   # it: active, not enabled, waiting for somebody to approve it.
-  STUB_EXTENSIONS="$(printf '\t*\tTEAMID\tcom.example.vpn.extension (1.0/1)\tExampleExtension\t[activated waiting for user]')" \
+  STUB_EXTENSIONS="$(printf '\t*\tTEAMID\tcom.example.vpn.extension (1/1)\tExampleExtension\t[activated waiting for user]')" \
     run "${SCRIPT}" doctor
   [ "$status" -eq 1 ]
   [[ "$output" == *"ExampleExtension is running but not approved"* ]]
@@ -1816,7 +1816,7 @@ stub_an_interface_route_aggregate() {
 }
 
 @test "doctor leaves an approved extension alone" {
-  STUB_EXTENSIONS="$(printf '*\t*\tTEAMID\tcom.example.vpn.extension (1.0/1)\tExampleExtension\t[activated enabled]')" \
+  STUB_EXTENSIONS="$(printf '*\t*\tTEAMID\tcom.example.vpn.extension (1/1)\tExampleExtension\t[activated enabled]')" \
     run "${SCRIPT}" doctor
   [[ "$output" != *"not approved"* ]]
 }

@@ -50,6 +50,51 @@ teardown() {
   [[ "${output}" == *"not safe by being private"* ]]
 }
 
+@test "objects to a prefix written the way a route table abbreviates it" {
+  # `netstat -rn` leaves the zero octets of a network out and writes its prefix
+  # length, so what is copied out of the table has three numbers and no fourth.
+  # Invented, and joined at run time like the others: the lint reads this file.
+  local short
+  short="$(printf '10.%s.%s/%s' 77 5 24)"
+  printf 'first line\nthe table had %s in it\n' "${short}" > table.md
+  run "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"table.md:2: ${short} is neither"* ]]
+}
+
+@test "objects to a prefix of two octets, and to one that is not private at all" {
+  local two public
+  two="$(printf '10.%s/%s' 77 16)"
+  public="$(printf '%s.%s.%s/%s' 8 8 8 24)"
+  printf '%s\n%s\n' "${two}" "${public}" > table.md
+  run "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"table.md:1: ${two} is neither"* ]]
+  [[ "${output}" == *"table.md:2: ${public} is neither"* ]]
+}
+
+@test "lets through the short spellings of what it allows written out" {
+  # The same list decides: an invented prefix, a documentation range, multicast
+  # and the three private aggregates, as the table and the specs write them.
+  printf '%s\n' '10.9.9/24 10.11.13/24 10.0/16 172.16/12 192.168/16 192.168.0/16' \
+    '192.168.1/24 198.51.100/24 224.0.0/4 169.254/16' > short.md
+  run "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "still reads a prefix that is written out in full as its address" {
+  # Four octets and a length. The address is what is judged, from its first
+  # octet, and not the three numbers before the slash.
+  printf 'a route to 10.0.0.0/8 and to 192.168.1.0/24\n' > full.md
+  run "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  printf 'the tunnel had %s/32\n' "${INTERNAL}" > full.md
+  run "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"full.md:1: ${INTERNAL} is neither"* ]]
+  [[ "$(printf '%s\n' "${output}" | grep -c 'is neither')" -eq 1 ]]
+}
+
 @test "names the file, the line and the address it objects to" {
   printf 'first line\nthe resolver is %s\n' "${LEAKED}" > leaky.md
   git add leaky.md

@@ -73,7 +73,8 @@ end
 --- four octets and no prefix is a single host, and `default` is everything. A
 --- written prefix wins over the count (`10.9.9/24`), with the octets left out
 --- read as zeroes. Measured against this machine's own table on 10.11.2026,
---- which had `10`, `10.94.175/24` and plain host rows side by side.
+--- which had `10`, a three-octet row with a written `/24` and plain host rows
+--- side by side.
 ---
 --- Anything else is not a destination this can place: a `link#14`, an IPv6
 --- row, a header.
