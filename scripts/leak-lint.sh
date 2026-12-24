@@ -33,15 +33,23 @@ set -euo pipefail
 # it cannot be one of his.
 readonly ALLOWED='^(0\.0\.0\.0$|127\.|169\.254\.|255\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|22[4-9]\.|23[0-9]\.|10\.0\.0\.|10\.9\.9\.|10\.11\.1[23]\.|172\.16\.0\.|192\.168\.[01]\.)'
 # Two spellings. An address has four octets. A route table abbreviates: `netstat
-# -rn` leaves the trailing zero octets of a network out and writes its prefix
-# length, so a prefix copied out of the table is two or three numbers and a
-# slash, and the first spelling never sees it. Two such prefixes stood in
-# comments here until this pattern read them.
+# -rn` leaves the trailing zero octets of a network out and, where the mask is
+# not the old classful one, writes its prefix length. So a prefix copied out of
+# the table is two or three numbers and a slash, and the first spelling never
+# sees it. Two such prefixes stood in comments here until this pattern read
+# them. A network with the classful mask is written with no length at all,
+# three bare numbers, and is still not seen: so is every version number and
+# every date in this repository.
 #
-# The four-octet spelling is first, and grep takes the leftmost match, so a
-# prefix written out in full is still read as its address and not from its
-# second octet on.
-readonly PATTERN='[0-9]{1,3}(\.[0-9]{1,3}){3}|[0-9]{1,3}(\.[0-9]{1,3}){1,2}/[0-9]{1,2}'
+# grep takes the leftmost match and then the longest. A short spelling cannot
+# start where four octets do, so a prefix written out in full is still read as
+# its address and not from its second octet on.
+#
+# The short spelling takes along whatever is written straight behind its
+# slash, dots and all. With a length of one or two digits only, an address
+# standing there lost its first octet to the match, was three numbers that no
+# spelling reads, and passed behind any prefix this file allows.
+readonly PATTERN='[0-9]{1,3}(\.[0-9]{1,3}){3}|[0-9]{1,3}(\.[0-9]{1,3}){1,2}/[0-9]{1,3}(\.[0-9]{1,3}){0,3}'
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -108,17 +116,26 @@ while IFS= read -r -d '' file && IFS= read -r -d '' hit; do
   # An abbreviated prefix is judged as the network it stands for, with the
   # octets it leaves out put back as zeroes. So the same list decides, and
   # nothing is allowed in the short spelling that is refused in the long one.
-  judged="${address}"
+  #
+  # What stands behind the slash is a length when it is one number. With a dot
+  # in it, it is an address or another prefix, and it is judged the same way:
+  # both sides have to pass.
+  refused=0
   case "${address}" in
     */*)
-      judged="${address%%/*}"
-      case "${judged}" in
-        *.*.*) judged="${judged}.0" ;;
-        *) judged="${judged}.0.0" ;;
-      esac
+      for part in "${address%%/*}" "${address#*/}"; do
+        case "${part}" in
+          *.*.*.*) ;;
+          *.*.*) part="${part}.0" ;;
+          *.*) part="${part}.0.0" ;;
+          *) continue ;;
+        esac
+        grep -qE "${ALLOWED}" <<<"${part}" || refused=1
+      done
       ;;
+    *) grep -qE "${ALLOWED}" <<<"${address}" || refused=1 ;;
   esac
-  if ! grep -qE "${ALLOWED}" <<<"${judged}"; then
+  if [ "${refused}" -ne 0 ]; then
     printf '%s:%s: %s is neither a documentation nor a private address\n' "${file}" "${line}" "${address}" >&2
     found=1
   fi

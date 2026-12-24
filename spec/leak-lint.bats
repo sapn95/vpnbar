@@ -95,6 +95,32 @@ teardown() {
   [[ "$(printf '%s\n' "${output}" | grep -c 'is neither')" -eq 1 ]]
 }
 
+@test "an address written straight behind the slash of an allowed prefix is read" {
+  # The short spelling used to end in a length of one or two digits. An
+  # address standing there lost its first octet to it, was three numbers that
+  # no spelling reads, and passed. Each line here has an allowed prefix in
+  # front and something refused behind the slash, joined at run time.
+  local public internal short
+  public="$(printf '%s.%s.%s.%s' 8 8 8 8)"
+  internal="$(printf '10.%s.%s.%s' 77 5 9)"
+  short="$(printf '10.%s.%s' 77 5)"
+  printf '%s/%s\n%s/%s\n%s/%s\n%s/%s/24\n' \
+    '10.0' "${public}" '192.168' "${internal}" '10.9.9' "${internal}" '10.0' "${short}" > behind.md
+  run "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"behind.md:1: 10.0/${public} is neither"* ]]
+  [[ "${output}" == *"behind.md:2: 192.168/${internal} is neither"* ]]
+  [[ "${output}" == *"behind.md:3: 10.9.9/${internal} is neither"* ]]
+  [[ "${output}" == *"behind.md:4: 10.0/${short} is neither"* ]]
+}
+
+@test "an allowed address behind the slash of an allowed prefix passes" {
+  # Both sides are judged by the same list, so this is no new refusal.
+  printf '%s/%s\n' '192.168' '192.168.1.1' '10.0' '10.9.9' > behind.md
+  run "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+}
+
 @test "names the file, the line and the address it objects to" {
   printf 'first line\nthe resolver is %s\n' "${LEAKED}" > leaky.md
   git add leaky.md
