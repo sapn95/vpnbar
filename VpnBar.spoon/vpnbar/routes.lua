@@ -270,19 +270,19 @@ end
 
 --- Is this a scoped row, one flagged `I`?
 ---
---- The same reading as in `routes.interfaceFor`: such a row serves traffic
---- already bound to its interface and no ordinary lookup ends at it.
+--- The same reading as in `routes.interfaceFor`, which says what such a row
+--- serves: traffic already bound to its interface.
 local function isScoped(route)
   return type(route.flags) == "string" and route.flags:find("I", 1, true) ~= nil
 end
 
 --- The routes that point at a tunnel which is down.
 ---
---- Scoped rows are left out, as `vpnbar clean` leaves them out: they send
---- nothing into the dead tunnel that was not bound to it already, and the
---- command has no delete that names one. Counting them would put a number in
---- the dialog that the sweep can never bring to zero, and every tunnel on this
---- machine has one in the IPv6 table.
+--- Scoped rows are left out, as `vpnbar clean` leaves them out: once the
+--- unscoped rows are gone they send nothing into the dead tunnel that was not
+--- bound to it already, and the command has no delete that names one.
+--- Counting them would put a number in the dialog that the sweep can never
+--- bring to zero, and every tunnel on this machine has one in the IPv6 table.
 --- @param parsed table from `routes.parse`
 --- @param interfaces table from `parse.ifconfigInterfaces`
 --- @return table list of routes, table list of interface names

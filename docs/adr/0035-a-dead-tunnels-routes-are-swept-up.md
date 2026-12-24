@@ -53,22 +53,26 @@ happening, is not a candidate under any reading.
 
 ## A scoped route is left where it is, added 2026-12-24
 
-`netstat` flags a scoped route `I`, and a tunnel has a few of them beside its
-own: a `default` in the IPv6 table, which every tunnel on this machine has, the
-multicast rows, and the aggregate of a second client that wanted a prefix
-another tunnel already held. They stay in the table of a tunnel that is down
-like the rest, and they are not swept up.
+`netstat` flags a scoped route `I`. Every tunnel on this machine has one in
+the IPv6 table, a `default` of its own, and the route specs model an aggregate
+in that form as well. Whether a tunnel that died keeps such rows has not been
+measured. If it does, they are in its table like the rest, and they are not
+swept up.
 
-Two reasons. Such a row carries only traffic already bound to its interface
-([ADR 0047](0047-a-tunnel-that-carries-nothing.md)), so it is never what sends
-an address into the dead tunnel, and removing it repairs nothing. And the
-delete this command writes cannot name it. Read from the kernel's routing code
-and not measured on this machine: a `route delete` without `-ifscope` is looked
-up among the unscoped routes by destination and mask, and the gateway is not
-compared. So it fails, or it removes the unscoped route to the same
-destination. For a scoped `default` that is the default route the machine is
-still working on, the one the section above says is not a candidate under any
-reading.
+Two reasons. Such a row carries traffic already bound to its interface and, on
+the interface the unscoped `default` leaves by, a lookup that ended at
+`default` ([ADR 0047](0047-a-tunnel-that-carries-nothing.md)). A dead tunnel
+is that interface only through an unscoped `default` of its own, which is
+swept. So a scoped row is not what sends an address into the dead tunnel, and
+removing it repairs nothing.
+
+And the delete this command writes cannot name it. Read from the kernel's
+routing code and not measured on this machine: a `route delete` without
+`-ifscope` is looked up among the unscoped routes by destination and mask, and
+the gateway is not compared. So it fails, or it removes the unscoped route to
+the same destination. For a scoped `default` that is the default route the
+machine is still working on, the one the section above says is not a candidate
+under any reading.
 
 The count in the dialog leaves them out as well, so it is a number the sweep
 can bring to nothing. Deleting them with `-ifscope` was the other way to put it

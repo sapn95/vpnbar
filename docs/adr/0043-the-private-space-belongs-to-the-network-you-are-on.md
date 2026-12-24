@@ -75,10 +75,12 @@ one so the same delete is never offered twice.
 
 ## A scoped aggregate is no claim, added 2026-12-24
 
-An aggregate can be in the table scoped, flagged `I`, which is what a second
-tunnel has when another one already holds `10`. That row carries only
-traffic already bound to its tunnel, so the network the machine is on keeps
-every address under it and there is nothing to take back. It is not listed, the
+An aggregate can be in the table scoped, flagged `I`. The route specs model
+one, `10` on a second tunnel; no client on this machine has been measured
+installing it. That row carries only traffic already bound to its tunnel, or
+going into it anyway where the unscoped `default` leaves by that tunnel. The
+network the machine is on keeps every address under it, and there is nothing to
+take back. It is not listed, the
 doctor does not count it, and no delete is written for it, for the reason
 [ADR 0035](0035-a-dead-tunnels-routes-are-swept-up.md) gives for a scoped route
 on a tunnel that is down: the delete would name the destination and no scope,
