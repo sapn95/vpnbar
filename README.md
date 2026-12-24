@@ -123,15 +123,17 @@ and the next connect will open a SAML window rather than a tunnel
 ## Tunnels that must stay up
 
 Not every VPN in the menu is one you are allowed to drop. A profile with
-`"protected": true` can never be disconnected from here, and can always be
+`"protected": true` offers no **Disconnect**, and can always be
 connected — the protection points one way. Up, the row reports and is greyed
 out; down, it offers a single click to bring it back.
 
 That direction matters: a tunnel that must stay up is exactly the one worth
 bringing back automatically, and exactly the one that should have a fallback
 when it will not come. Enforced in the menu *and* in the backend, so no other
-route reaches it either
+click reaches a disconnect either
 ([ADR 0008](docs/adr/0008-an-always-on-vpn-is-protected-from-being-disconnected.md)).
+Four things take such a connection down on purpose, and
+[the configuration page](docs/configuration.md#protected) names them.
 
 ## Connecting on its own, and falling back
 

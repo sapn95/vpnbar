@@ -72,7 +72,7 @@ failures happened under the old rules.
 | `backend` | yes | `scutil`, `globalprotect`, `awsvpn` or `shell`. |
 | `order` | no | Sort key; the menu renumbers to 10, 20, 30 … whenever you move something. Defaults to position × 10. |
 | `hidden` | no | Keeps it out of the top level but still manageable under **Connections**. Defaults to `false`. |
-| `protected` | no | Never disconnected from here, always connectable. For a tunnel that must stay up. Defaults to `false`. |
+| `protected` | no | Its own **Disconnect** is refused, and it is always connectable. For a tunnel that must stay up; [`protected`](#protected) says what takes it down all the same. Defaults to `false`. |
 | `autoconnect` | no | Bring it up on its own when it is down. Defaults to `false`. Works with `protected`, which is where it matters most. |
 | `fallback` | no | The id of another connection to try when this one will not come up. Only used together with `autoconnect`. |
 | `probe` | no | `{ "cidr": …, "interface": … }`. See below. |
@@ -231,23 +231,33 @@ by hand. `AWS_VPN_MGMT_PORT` overrides the port if a future client moves it.
 { "id": "corp", "name": "Corporate VPN", "backend": "globalprotect", "app": "GlobalProtect", "protected": true }
 ```
 
-The protection points **one way**: this connection can never be disconnected or
-force-disconnected from the menu, and can always be connected. Up or on its way
-up, the row reports and is greyed out (`protected from disconnecting`); down,
+The protection points **one way**: the connection's own **Disconnect** and
+**Force disconnect** are refused, and it can always be connected. Up or on its
+way up, the row reports and is greyed out (`protected from disconnecting`); down,
 it offers a single click to bring it back (`protected once it is up`).
 
-**Disconnect everything** is the one row that does not obey it: it takes down
-every connection that is up, protected ones included, names them before it does,
-and autoconnect then stays off until you turn the VPNs back on
-([ADR 0041](adr/0041-everything-means-everything.md)). The *Only one connection
-at a time* setting closes a protected connection as well, when one ranked above
-it is up ([ADR 0026](adr/0026-one-at-a-time-outranks-protection.md)).
+Four things take a protected connection down all the same, each on purpose:
+
+- **Disconnect everything** takes down every connection that is up, protected
+  ones included, names them before it does, and autoconnect then stays off until
+  you turn the VPNs back on
+  ([ADR 0041](adr/0041-everything-means-everything.md)).
+- The *Only one connection at a time* setting closes it when a connection ranked
+  above it is up
+  ([ADR 0026](adr/0026-one-at-a-time-outranks-protection.md)).
+- **Switch to** another connection closes it once that one is up, whether the
+  setting is on or off
+  ([ADR 0030](adr/0030-a-switch-is-a-preference-not-an-order.md)).
+- **Restart `<app>`** is offered on it although stopping the client ends the
+  session, because it is the one repair for a client that has stopped answering
+  ([ADR 0034](adr/0034-a-protected-connection-keeps-its-repair.md)).
 
 Use it where staying connected is a requirement rather than a choice — the
 state is still the most useful thing in the menu, and the button that would
 break it should not exist
-([ADR 0008](adr/0008-an-always-on-vpn-is-protected-from-being-disconnected.md)). It is enforced in the menu *and* in the
-backend, so nothing brings such a connection down by another route. Renaming,
+([ADR 0008](adr/0008-an-always-on-vpn-is-protected-from-being-disconnected.md)). The refusal is enforced in the menu
+*and* in the backend, so no click reaches a disconnect by another route; what
+takes such a connection down on purpose is the list above. Renaming,
 reordering, hiding and removing still work: those change this menu's list, not
 the tunnel. Toggle it from **Connections → the connection → Protect from
 disconnecting**.
