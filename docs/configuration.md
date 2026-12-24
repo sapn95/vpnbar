@@ -69,7 +69,7 @@ failures happened under the old rules.
 | --- | --- | --- |
 | `id` | yes | Lower-case letters, digits, `-` and `_`. Unique. What the config, the menu and the log agree on. |
 | `name` | yes | Shown in the menu. Anything, including spaces and umlauts. |
-| `backend` | yes | `scutil`, `globalprotect` or `shell`. |
+| `backend` | yes | `scutil`, `globalprotect`, `awsvpn` or `shell`. |
 | `order` | no | Sort key; the menu renumbers to 10, 20, 30 … whenever you move something. Defaults to position × 10. |
 | `hidden` | no | Keeps it out of the top level but still manageable under **Connections**. Defaults to `false`. |
 | `protected` | no | Never disconnected from here, always connectable. For a tunnel that must stay up. Defaults to `false`. |
@@ -108,15 +108,20 @@ a person before opening the SAML window that connect would bring up
 
 Because every read and every click goes through that panel, an agent that stops
 answering leaves the connection with nothing to click. **Connections → the
-connection → Quit `<app>`** and **Restart `<app>`** close it, and reopen it for
-the restart: `SIGTERM`, a couple of seconds, `SIGKILL` if it is still there, then
-`open -a`. Both are offered on a `protected` connection here, since the tunnel is
-held by GlobalProtect's own root service rather than by the app being closed
-([ADR 0021](adr/0021-restarting-the-agent-is-not-a-disconnect.md)).
+connection → Quit `<app>`** and **Restart `<app>`** stop it, and start it again
+for the restart. The agent is a launchd service, which launchd restarts when it
+is signalled, so it is unloaded with `launchctl bootout` and loaded again with
+`launchctl bootstrap`, and never opened with `open -a`
+([ADR 0033](adr/0033-stopping-an-agent-that-launchd-restarts.md),
+[ADR 0048](adr/0048-an-agent-that-stays-loaded.md)). Stopping it ends the
+session. So **Quit** is withheld from a `protected` connection and **Restart**
+is offered, because it is the one repair for a client that has stopped answering
+([ADR 0034](adr/0034-a-protected-connection-keeps-its-repair.md)).
 
-For `awsvpn` the same two rows exist and mean something else, because that client
-*is* the tunnel's parent: closing it ends the session. So there they are
-withheld from a `protected` connection, exactly as **Force disconnect** is
+For `awsvpn` the same two rows exist, and the same rule holds: closing that
+client ends the session too, so **Quit** is withheld from a `protected`
+connection and **Restart** is not. That client is a plain application, closed
+and opened again with `open -a`
 ([ADR 0028](adr/0028-quit-and-restart-are-per-application.md)).
 
 **Quit every VPN app**, above **Connections**, closes all of them in one go —
@@ -194,9 +199,12 @@ have a login shell's `PATH`.
 
 `scripts/aws-vpn-client.sh` is a ready-made helper for it, and the reason the
 `shell` backend exists: the client is in neither `scutil` nor the accessibility
-API, but it runs OpenVPN with a management interface on `127.0.0.1:35001`, and
-that answers both questions — see
+API. Older versions ran OpenVPN with a management interface on
+`127.0.0.1:35001`, and that answered both questions — see
 [ADR 0009](adr/0009-the-aws-vpn-client-is-driven-through-openvpns-management-interface.md).
+Version 6 has none, so the helper tries that port first and then reads the
+client's own log
+([ADR 0027](adr/0027-the-aws-client-stopped-having-a-management-interface.md)).
 
 ```json
 {
@@ -228,10 +236,12 @@ force-disconnected from the menu, and can always be connected. Up or on its way
 up, the row reports and is greyed out (`protected from disconnecting`); down,
 it offers a single click to bring it back (`protected once it is up`).
 
-**Disconnect everything** obeys it too: that row closes what is up and not
-protected, and where everything up is protected it stays in the menu, greyed out,
-naming the connection that is holding it
-([ADR 0020](adr/0020-disconnect-everything-leaves-the-protected-ones-alone.md)).
+**Disconnect everything** is the one row that does not obey it: it takes down
+every connection that is up, protected ones included, names them before it does,
+and autoconnect then stays off until you turn the VPNs back on
+([ADR 0041](adr/0041-everything-means-everything.md)). The *Only one connection
+at a time* setting closes a protected connection as well, when one ranked above
+it is up ([ADR 0026](adr/0026-one-at-a-time-outranks-protection.md)).
 
 Use it where staying connected is a requirement rather than a choice — the
 state is still the most useful thing in the menu, and the button that would

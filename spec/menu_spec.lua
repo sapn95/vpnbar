@@ -849,6 +849,18 @@ describe("menu.build, the settings submenu", function()
       assert.is_true(#item.tooltip > 40)
     end
   end)
+
+  it("says that one at a time closes a tunnel somebody opened, protected or not", function()
+    -- The planner takes down every tunnel ranked below the highest one that is
+    -- up (ADR 0026). The tooltip said the opposite for as long as it quoted the
+    -- rule that one replaced, and it is what somebody reads before switching
+    -- this on.
+    local tooltip = deep(menu.build(store.empty(), {}), "Only one connection at a time").tooltip
+    assert.matches("every other tunnel is taken down", tooltip)
+    assert.matches("whoever opened it", tooltip)
+    assert.matches("whether or not it is protected", tooltip)
+    assert.is_nil(tooltip:find("never closed", 1, true))
+  end)
 end)
 
 describe("menu.build, what it never offers", function()

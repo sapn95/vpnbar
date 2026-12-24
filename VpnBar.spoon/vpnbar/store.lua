@@ -242,11 +242,11 @@ end
 --- The settings that are about the menu as a whole rather than one connection,
 --- with what they mean when the file does not say.
 store.DEFAULTS = {
-  -- Only one tunnel up at a time. Governs what autoconnect does: it will not
-  -- start a second one, and it takes down extras it started itself. A tunnel
-  -- somebody opened by hand is reported, never closed — see
-  -- docs/adr/0005-crud-is-over-the-menu-not-the-system.md for why that line is
-  -- where it is.
+  -- Only one tunnel up at a time. The connection ranked highest stays up and
+  -- autoconnect takes every other tunnel down, whoever opened it and whether or
+  -- not it is `protected`. It used to leave alone what somebody had opened by
+  -- hand; docs/adr/0026-one-at-a-time-outranks-protection.md says why it no
+  -- longer does.
   exclusive = false,
   -- Whether autoconnect is allowed to try a connection's `fallback` at all.
   -- Off, it keeps asking for the one that was actually chosen.

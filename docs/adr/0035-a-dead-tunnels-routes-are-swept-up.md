@@ -2,14 +2,16 @@
 
 **Status:** accepted, 2026-10-02. Finishes what
 [ADR 0033](0033-stopping-an-agent-that-launchd-restarts.md) started: that one
-gave `vpnbar clean` to a person who already knew what had gone wrong.
+gave `vpnbar clean` to a person who already knew what had gone wrong. Amended by
+[ADR 0054](0054-what-a-review-of-the-whole-code-changed.md): the dialog runs
+`vpnbar clean --stranded --yes`, which stops after these routes.
 
 ## The decision
 
 Every refresh, vpnbar reads the route table. Routes that point at a tunnel
 which is down, and have for a minute, are
 offered up in one dialog that says what they are and what will happen. Accepting
-runs `vpnbar clean --yes` through `with administrator privileges`, which is one
+runs `vpnbar clean --stranded --yes` through `with administrator privileges`, which is one
 macOS password dialog and nothing left behind.
 
 ## Why it cannot be done without asking
