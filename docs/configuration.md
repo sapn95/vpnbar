@@ -35,10 +35,11 @@ whole. Toggle them from **Connections → Settings**.
 | `exclusive` | `false` | Only one tunnel at a time. The one ranked highest in the menu stays up; every other one is taken down, whoever opened it and whether or not it is `protected`. A connection still starts while something ranked *below* it is up — otherwise a fallback would be a one-way door. |
 | `fallback` | `true` | Whether autoconnect may try a connection's `fallback` at all. Off, it keeps asking for the one you chose. |
 
-`exclusive` outranks `protected`, which nothing else does
-([ADR 0026](adr/0026-one-at-a-time-outranks-protection.md)). It is asked for
-under a verb no menu item can produce, so every button still refuses a protected
-connection. Switched off, the older narrower rule applies: only the stand-in
+`exclusive` outranks `protected`
+([ADR 0026](adr/0026-one-at-a-time-outranks-protection.md)); what else does is
+listed under [`protected`](#protected). It is asked for under a verb no menu item
+can produce, so a protected connection's own **Disconnect** is refused as before.
+Switched off, the older narrower rule applies: only the stand-in
 autoconnect started for this very connection, and never a protected one
 ([ADR 0015](adr/0015-one-at-a-time-is-a-setting-not-a-rule.md)). Changing
 either setting clears autoconnect's memory of what has failed, because those
@@ -75,7 +76,7 @@ failures happened under the old rules.
 | `protected` | no | Its own **Disconnect** is refused, and it is always connectable. For a tunnel that must stay up; [`protected`](#protected) says what takes it down all the same. Defaults to `false`. |
 | `autoconnect` | no | Bring it up on its own when it is down. Defaults to `false`. Works with `protected`, which is where it matters most. |
 | `fallback` | no | The id of another connection to try when this one will not come up. Only used together with `autoconnect`. |
-| `probe` | no | `{ "cidr": …, "interface": … }`. See below. |
+| `probe` | no | `{ "cidr": …, "interface": …, "reach": … }`. See below. |
 
 ### `backend: "scutil"`
 
@@ -115,7 +116,7 @@ is signalled, so it is unloaded with `launchctl bootout` and loaded again with
 ([ADR 0033](adr/0033-stopping-an-agent-that-launchd-restarts.md),
 [ADR 0048](adr/0048-an-agent-that-stays-loaded.md)). Stopping it ends the
 session. So **Quit** is withheld from a `protected` connection and **Restart**
-is offered, because it is the one repair for a client that has stopped answering
+is offered, because it is the repair for a client that has stopped answering
 ([ADR 0034](adr/0034-a-protected-connection-keeps-its-repair.md)).
 
 For `awsvpn` the same two rows exist, and the same rule holds: closing that
@@ -124,9 +125,9 @@ connection and **Restart** is not. That client is a plain application, closed
 and opened again with `open -a`
 ([ADR 0028](adr/0028-quit-and-restart-are-per-application.md)).
 
-**Quit every VPN app**, above **Connections**, closes all of them in one go —
-one entry per application, so two connections through the same client are one
-thing to quit.
+**Quit every VPN app**, above **Connections**, closes all of them in one go,
+except a client that a `protected` connection goes through — one entry per
+application, so two connections through the same client are one thing to quit.
 
 ### `backend: "awsvpn"`
 
@@ -236,7 +237,7 @@ The protection points **one way**: the connection's own **Disconnect** and
 way up, the row reports and is greyed out (`protected from disconnecting`); down,
 it offers a single click to bring it back (`protected once it is up`).
 
-Four things take a protected connection down all the same, each on purpose:
+These take a protected connection down all the same, each on purpose:
 
 - **Disconnect everything** takes down every connection that is up, protected
   ones included, names them before it does, and autoconnect then stays off until
@@ -248,9 +249,20 @@ Four things take a protected connection down all the same, each on purpose:
 - **Switch to** another connection closes it once that one is up, whether the
   setting is on or off
   ([ADR 0030](adr/0030-a-switch-is-a-preference-not-an-order.md)).
-- **Restart `<app>`** is offered on it although stopping the client ends the
-  session, because it is the one repair for a client that has stopped answering
+- **Restart `<app>`** stops the client, which ends the session of every
+  connection through it, and starts it again. It is offered on a protected
+  connection because it is the repair for a client that has stopped answering
   ([ADR 0034](adr/0034-a-protected-connection-keeps-its-repair.md)).
+- **Restart the service behind `<app>`** is offered on it too, for a client whose
+  own service no longer hears it. The connection goes down on the way, and the
+  confirmation says so
+  ([ADR 0039](adr/0039-putting-a-service-back-on-its-feet.md)).
+- A tunnel that is up and does not carry the address its probe names as
+  [`reach`](#probe) is *renewed*: vpnbar takes it down once and brings it
+  straight back, which costs a login. Nobody has to ask for this one. It happens
+  only to a connection marked to connect on its own or one you switched to, and
+  only under the conditions [the README](../README.md#the-probe) gives
+  ([ADR 0047](adr/0047-a-tunnel-that-carries-nothing.md)).
 
 Use it where staying connected is a requirement rather than a choice — the
 state is still the most useful thing in the menu, and the button that would
@@ -325,6 +337,7 @@ starting on its own.
 | --- | --- | --- |
 | `cidr` | yes | An IPv4 block only this VPN hands out. A bare address means `/32`; `0.0.0.0/0` means any address on a matching interface. |
 | `interface` | no | An interface-name prefix, normally `utun`. Without it every interface is considered. |
+| `reach` | no | One IPv4 address behind the tunnel. Every refresh then checks that a packet to it leaves through the tunnel. [The README](../README.md#the-probe) says which address to pick and what happens to a tunnel that does not carry it. |
 
 A probe reads `ifconfig` once per refresh and matches an address against the
 block. It costs nothing, touches nothing on screen, and therefore wins over

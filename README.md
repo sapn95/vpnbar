@@ -37,7 +37,7 @@ from login to shutdown
 ├─ ◐  GlobalProtect       → working, click to disconnect anyway
 ├─ ⊘  Office VPN          → up, but carries nothing
 ├─ ────────────
-├─ Disconnect everything  → all of them that are not protected
+├─ Disconnect everything  → all of them, the protected ones too
 ├─ Quit every VPN app     → closes the clients, one row per app
 ├─ ────────────
 ├─ Connections ▸
@@ -129,11 +129,10 @@ out; down, it offers a single click to bring it back.
 
 That direction matters: a tunnel that must stay up is exactly the one worth
 bringing back automatically, and exactly the one that should have a fallback
-when it will not come. Enforced in the menu *and* in the backend, so no other
-click reaches a disconnect either
+when it will not come. The refusal is enforced in the menu *and* in the backend
 ([ADR 0008](docs/adr/0008-an-always-on-vpn-is-protected-from-being-disconnected.md)).
-Four things take such a connection down on purpose, and
-[the configuration page](docs/configuration.md#protected) names them.
+A few things still take such a connection down on purpose, and
+[the configuration page](docs/configuration.md#protected) lists them.
 
 ## Connecting on its own, and falling back
 
