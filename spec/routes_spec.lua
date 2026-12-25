@@ -83,6 +83,34 @@ describe("routes.stranded", function()
     local held = interfaces({ utun4 = { up = false, addresses = { "198.51.100.225" } } })
     assert.equals(3, #routes.stranded(routes.parse(NETSTAT), held))
   end)
+
+  it("leaves a scoped row out, which the sweep has no delete for", function()
+    -- `I` is RTF_IFSCOPE. The row serves only what is bound to its interface,
+    -- and `vpnbar clean` writes no delete for it, so a dialog that counted it
+    -- would ask about a route that stays. The adapter hands over both families
+    -- in one string, and every tunnel on this machine has the IPv6 one.
+    local both = NETSTAT .. "default link#22 UCSIg utun4\n\nInternet6:\ndefault fe80::%utun4 UGcIg utun4\n"
+    assert.equals(6, #routes.parse(both))
+    local stranded, names = routes.stranded(routes.parse(both), interfaces())
+    assert.equals(3, #stranded)
+    assert.same({ "utun4" }, names)
+    for _, route in ipairs(stranded) do
+      assert.is_nil(route.flags:find("I", 1, true))
+    end
+  end)
+
+  it("names no tunnel that has only scoped rows left", function()
+    local only = "default fe80::%utun7 UGcIg utun7\n10 10.11.12.13 UGScI utun7\n"
+    assert.equals(2, #routes.parse(only))
+    assert.same({ {}, {} }, { routes.stranded(routes.parse(only), interfaces()) })
+  end)
+
+  it("tells the scope flag from the lower-case one beside it", function()
+    -- `i` is another flag altogether, and a row that has it alone is an
+    -- ordinary one.
+    local lower = "10.9.9.29 10.11.12.13 UGHSi utun4\n"
+    assert.equals(1, #routes.stranded(routes.parse(lower), interfaces()))
+  end)
 end)
 
 describe("routes.offer", function()

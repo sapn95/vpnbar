@@ -588,6 +588,20 @@ tunnel_interfaces_up() {
 # Bounded twice on purpose: the interface has to be a tunnel, and that tunnel
 # has to be down. A route table is the one file on a machine where a wrong
 # delete is indistinguishable from pulling the cable out.
+#
+# Bounded a third time by the flags: a scoped row, one flagged `I`, is
+# left out. It serves traffic already bound to its interface and, on the
+# interface the unscoped `default` leaves by, a lookup that ended at `default`
+# (ADR 0047). A dead tunnel is that interface only through an unscoped
+# `default` of its own, and that one is swept. So a scoped row is not what
+# sends an address into the dead tunnel.
+#
+# And what `route_delete_args` writes cannot name it. Read from the kernel's
+# routing code, not measured: a delete without `-ifscope` is looked up among
+# the unscoped routes by destination and mask alone, so it either fails or
+# removes the unscoped route to the same destination, which is somebody
+# else's. Every tunnel on this machine has a scoped `default` in the IPv6
+# table, and the delete written for that row named nothing but `default`.
 stale_routes() {
   # Not every machine this script is tested on has these; a missing command is
   # "nothing to report", never a doctor that stops half way through.
@@ -599,7 +613,7 @@ stale_routes() {
   local family
   for family in inet inet6; do
     netstat -rn -f "${family}" 2>/dev/null | awk -v live=" ${live} " -v family="${family}" '
-      NF >= 4 && $4 ~ /^utun[0-9]+$/ && index(live, " " $4 " ") == 0 {
+      NF >= 4 && $4 ~ /^utun[0-9]+$/ && index(live, " " $4 " ") == 0 && index($3, "I") == 0 {
         printf "%s|%s|%s|%s|%s\n", family, $1, $2, $3, $4
       }
     '
@@ -804,6 +818,12 @@ reach_interfaces() {
 # it is behind GlobalProtect's `10`: GlobalProtect installs its routes once, at
 # tunnel creation, so deleting them leaves it connected and carrying nothing
 # until it reconnects (ADR 0047).
+#
+# A scoped aggregate, flagged `I`, is no claim: nothing reaches it that was not
+# bound to that tunnel already, or going into it anyway because the unscoped
+# `default` leaves by it. The network the machine is on loses no address to
+# it. Deleting it by destination would take the unscoped aggregate of another
+# tunnel instead, as `stale_routes` says.
 claimed_routes() {
   command -v netstat >/dev/null 2>&1 || return 0
   local up named
@@ -811,20 +831,21 @@ claimed_routes() {
   [ -n "${up# }" ] || return 0
   named="$(reach_interfaces | tr '\n' ' ')" || true
   netstat -rn -f inet 2>/dev/null | awk -v up=" ${up} " -v named=" ${named} " -v wanted=" ${CLAIMED_AGGREGATES} " '
-    NF >= 4 && $4 ~ /^utun[0-9]+$/ && index(up, " " $4 " ") > 0 && index(named, " " $4 " ") == 0 && index(wanted, " " $1 " ") > 0 {
+    NF >= 4 && $4 ~ /^utun[0-9]+$/ && index(up, " " $4 " ") > 0 && index(named, " " $4 " ") == 0 && index(wanted, " " $1 " ") > 0 && index($3, "I") == 0 {
       printf "inet|%s|%s|%s|%s\n", $1, $2, $3, $4
     }
   '
 }
 
-# Every live tunnel that holds one of the aggregates, spared or not.
+# Every live tunnel that holds one of the aggregates, spared or not. A scoped
+# aggregate is not held in that sense, for the reason `claimed_routes` gives.
 aggregate_tunnels() {
   command -v netstat >/dev/null 2>&1 || return 0
   local up
   up="$(tunnel_interfaces_up | tr '\n' ' ')"
   [ -n "${up# }" ] || return 0
   netstat -rn -f inet 2>/dev/null | awk -v up=" ${up} " -v wanted=" ${CLAIMED_AGGREGATES} " '
-    NF >= 4 && $4 ~ /^utun[0-9]+$/ && index(up, " " $4 " ") > 0 && index(wanted, " " $1 " ") > 0 && !seen[$4]++ { print $4 }
+    NF >= 4 && $4 ~ /^utun[0-9]+$/ && index(up, " " $4 " ") > 0 && index(wanted, " " $1 " ") > 0 && index($3, "I") == 0 && !seen[$4]++ { print $4 }
   '
 }
 
