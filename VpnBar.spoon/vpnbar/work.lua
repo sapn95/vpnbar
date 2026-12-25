@@ -35,6 +35,27 @@ work.WAKE_READS = {
   { after = 15, autoconnect = true },
 }
 
+--- The looks after an arrival, and which of them may start something.
+---
+--- After a wake, `WAKE_READS` as they are. An unlock that is an arrival of its
+--- own came to a Mac that stayed awake, so the network never went anywhere and
+--- the reason for the early looks to only report does not hold. There the looks
+--- past `settle` may start something as well. Left to the timer, the first press
+--- came whenever its next tick fell, up to an interval later, and three times
+--- out of three it fell inside the seconds the client was still waking
+--- ([ADR 0064](../../docs/adr/0064-no-press-while-the-client-wakes.md)).
+--- @param unlocked boolean whether the arrival is an unlock
+--- @param settle number seconds after the arrival in which nothing is pressed
+--- @return table list of { after = seconds, autoconnect = boolean }
+function work.arrivalReads(unlocked, settle)
+  local reads = {}
+  for _, read in ipairs(work.WAKE_READS) do
+    local late = unlocked == true and type(settle) == "number" and read.after > settle
+    reads[#reads + 1] = { after = read.after, autoconnect = read.autoconnect == true or late }
+  end
+  return reads
+end
+
 --- How long after one fresh start the next one is treated as the same event.
 ---
 --- Long enough to cover `WAKE_READS`, so a wake and the unlock that follows it

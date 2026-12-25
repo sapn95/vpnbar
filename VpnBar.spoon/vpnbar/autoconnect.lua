@@ -417,15 +417,45 @@ end
 --- into a locked screen is an attempt that was certain to fail before it was
 --- made ([ADR 0042](../../docs/adr/0042-nothing-happens-while-nobody-is-there.md)).
 --- A connection a command can reach is asked for as usual, which is the case
---- autoconnect exists for.
+--- autoconnect exists for. The seconds after a wake or an unlock hold a press
+--- in a client's interface as well (`settling`).
 --- @param profile table
 --- @param context table|nil
+--- @param now number|nil seconds; without it nothing counts as settling
 --- @return boolean
-function autoconnect.mayStartNow(profile, context)
+function autoconnect.mayStartNow(profile, context, now)
   if not autoconnect.mayStart(profile, context) then
     return false
   end
-  return not (autoconnect.away(context) and backends.pressesInterface(profile))
+  if not backends.pressesInterface(profile) then
+    return true
+  end
+  return not (autoconnect.away(context) or autoconnect.settling(context, now))
+end
+
+--- Seconds after a wake or an unlock in which nothing is pressed in a client's
+--- interface.
+---
+--- GlobalProtect spends the first seconds after either in what its own log
+--- calls a wake transition: 3.3 s after the wake and 3.1 s after the unlock on
+--- 2026-12-25. Three unlocks in a row, on 22, 23 and 25 December, had their
+--- first press inside it, and all three found a panel with nothing to read in
+--- it. Each cost the quick retry of ADR 0058, about ten seconds. Five seconds
+--- on a clock that counts whole seconds is at least four
+--- ([ADR 0064](../../docs/adr/0064-no-press-while-the-client-wakes.md)).
+autoconnect.SETTLE_AFTER_ARRIVAL = 5
+
+--- Is the Mac still inside the seconds after a wake or an unlock?
+--- @param context table|nil { arrivedAt = seconds|nil }
+--- @param now number|nil seconds
+--- @return boolean
+function autoconnect.settling(context, now)
+  local arrivedAt = type(context) == "table" and context.arrivedAt or nil
+  if type(arrivedAt) ~= "number" or type(now) ~= "number" then
+    return false
+  end
+  local since = now - arrivedAt
+  return since >= 0 and since < autoconnect.SETTLE_AFTER_ARRIVAL
 end
 
 --- Where the planner keeps what it tried for an agent, in the memory the
@@ -850,7 +880,7 @@ function autoconnect.plan(cfg, states, memory, now, context)
         and finding.unclaimed
         and autoconnect.renewDue(renews[profile.id], now)
         and mine
-        and autoconnect.mayStartNow(profile, context)
+        and autoconnect.mayStartNow(profile, context, now)
       then
         local alone = true
         for _, other in ipairs(order) do
@@ -988,7 +1018,17 @@ function autoconnect.plan(cfg, states, memory, now, context)
         end
         -- Its client has to be there, not one somebody closed on purpose, and
         -- not a window nobody is at the machine to see (ADR 0042).
-        local mayStart = autoconnect.mayStartNow(profile, context)
+        local mayStart = autoconnect.mayStartNow(profile, context, now)
+        -- Held only for the seconds after a wake or an unlock. Waiting those
+        -- out is not failing, so a connection that is due waits for them, and
+        -- nothing ranked below it is asked in its place (ADR 0064). A client
+        -- that is closed has nothing to wait for.
+        local settles = autoconnect.mayStart(profile, context)
+          and backends.pressesInterface(profile)
+          and autoconnect.settling(context, now)
+        if not blocked and ready and settles then
+          return nil
+        end
 
         if not blocked then
           -- The one somebody chose is asked for whenever its own backoff allows
@@ -1046,7 +1086,7 @@ function autoconnect.plan(cfg, states, memory, now, context)
               fallback
               and isDown(fallbackState)
               and not outranked(fallback.id)
-              and autoconnect.mayStartNow(fallback, context)
+              and autoconnect.mayStartNow(fallback, context, now)
             then
               local fallbackAttempts = attemptsFor(memory, profile.fallback)
               local fallbackLast = lastTryFor(memory, profile.fallback)

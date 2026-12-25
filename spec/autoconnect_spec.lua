@@ -1559,6 +1559,124 @@ describe("autoconnect.plan, everything off by request", function()
   end)
 end)
 
+describe("autoconnect.settling", function()
+  it("lasts from the arrival until SETTLE_AFTER_ARRIVAL has passed", function()
+    local context = { arrivedAt = 1000 }
+    assert.is_true(autoconnect.settling(context, 1000))
+    assert.is_true(autoconnect.settling(context, 1000 + autoconnect.SETTLE_AFTER_ARRIVAL - 1))
+    assert.is_false(autoconnect.settling(context, 1000 + autoconnect.SETTLE_AFTER_ARRIVAL))
+  end)
+
+  it("covers the four seconds GlobalProtect was measured to need", function()
+    -- 3.3 s after a wake, on a clock that counts whole seconds (ADR 0064).
+    assert.is_true(autoconnect.SETTLE_AFTER_ARRIVAL - 1 >= 4)
+  end)
+
+  it("says nothing without an arrival, a clock, or with a clock that went back", function()
+    assert.is_false(autoconnect.settling({}, 1000))
+    assert.is_false(autoconnect.settling(nil, 1000))
+    assert.is_false(autoconnect.settling({ arrivedAt = 1000 }, nil))
+    assert.is_false(autoconnect.settling({ arrivedAt = 1000 }, 999))
+  end)
+end)
+
+describe("autoconnect.plan, the seconds after an arrival", function()
+  -- A client behind a panel ranked first, a connection a command reaches second.
+  local function two(gpFallback)
+    return assert(store.normalise({
+      settings = { exclusive = true, fallback = true },
+      profiles = {
+        {
+          id = "gp",
+          name = "GP",
+          backend = "globalprotect",
+          app = "GP",
+          autoconnect = true,
+          fallback = gpFallback,
+          order = 10,
+        },
+        { id = "s", name = "S", backend = "scutil", service = "S", autoconnect = true, order = 20 },
+      },
+    }))
+  end
+  local down = { gp = "disconnected", s = "disconnected" }
+  local function arrived(extra)
+    local context = { locked = false, idle = 0, arrivedAt = 1000, appRunning = { GP = true } }
+    for key, value in pairs(extra or {}) do
+      context[key] = value
+    end
+    return context
+  end
+
+  it("presses nothing in a client while it wakes, and asks nothing else in its place", function()
+    -- Three unlocks out of three had their first press inside GlobalProtect's
+    -- wake transition, and found an empty panel (ADR 0064).
+    assert.is_nil(autoconnect.plan(two(), down, {}, 1000, arrived()))
+    assert.is_nil(autoconnect.plan(two(), down, {}, 1000 + autoconnect.SETTLE_AFTER_ARRIVAL - 1, arrived()))
+    assert.same(
+      { id = "gp", verb = "connect", reason = "wanted" },
+      autoconnect.plan(two(), down, {}, 1000 + autoconnect.SETTLE_AFTER_ARRIVAL, arrived())
+    )
+  end)
+
+  it("lets a connection behind a command come up meanwhile when it is first", function()
+    local cfg = assert(store.normalise({
+      settings = { exclusive = false, fallback = true },
+      profiles = {
+        { id = "s", name = "S", backend = "scutil", service = "S", autoconnect = true, order = 10 },
+        { id = "gp", name = "GP", backend = "globalprotect", app = "GP", autoconnect = true, order = 20 },
+      },
+    }))
+    assert.same({ id = "s", verb = "connect", reason = "wanted" }, autoconnect.plan(cfg, down, {}, 1001, arrived()))
+  end)
+
+  it("does not wait for a client that is closed", function()
+    assert.same(
+      { id = "s", verb = "connect", reason = "wanted" },
+      autoconnect.plan(two(), down, {}, 1001, arrived({ appRunning = { GP = false } }))
+    )
+  end)
+
+  it("leaves a client inside its cooldown to its stand-in, as at any other time", function()
+    -- Only a press that is due waits. One that is not due has had its real
+    -- attempt, and that gap is the stand-in's turn.
+    local memory = {}
+    autoconnect.remember(memory, "gp", 999)
+    assert.same(
+      { id = "s", verb = "connect", reason = "fallback" },
+      autoconnect.plan(two("s"), down, memory, 1001, arrived())
+    )
+  end)
+
+  it("still holds a press for a locked screen once the seconds are over", function()
+    local later = 1000 + autoconnect.SETTLE_AFTER_ARRIVAL
+    assert.same(
+      { id = "s", verb = "connect", reason = "wanted" },
+      autoconnect.plan(two(), down, {}, later, arrived({ locked = true }))
+    )
+  end)
+end)
+
+describe("autoconnect.mayStartNow", function()
+  local gp = { id = "gp", backend = "globalprotect", app = "GP" }
+  local s = { id = "s", backend = "scutil", service = "S" }
+
+  it("holds a press in a client's interface while the Mac settles", function()
+    local context = { arrivedAt = 1000, appRunning = { GP = true } }
+    assert.is_false(autoconnect.mayStartNow(gp, context, 1001))
+    assert.is_true(autoconnect.mayStartNow(gp, context, 1000 + autoconnect.SETTLE_AFTER_ARRIVAL))
+  end)
+
+  it("never holds a connection a command reaches", function()
+    assert.is_true(autoconnect.mayStartNow(s, { arrivedAt = 1000 }, 1001))
+    assert.is_true(autoconnect.mayStartNow(s, { locked = true }, 1001))
+  end)
+
+  it("reads no clock as no settling", function()
+    assert.is_true(autoconnect.mayStartNow(gp, { arrivedAt = 1000, appRunning = { GP = true } }))
+  end)
+end)
+
 describe("autoconnect.away", function()
   it("is certain when the screen is locked, whatever the idle time says", function()
     assert.is_true(autoconnect.away({ locked = true, idle = 0 }))

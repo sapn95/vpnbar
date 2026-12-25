@@ -738,6 +738,31 @@ local function connectRow(appName, row, cfg)
   return true, nil
 end
 
+--- An element as the console names it: its role and how many children it has.
+local function described(element)
+  if not element then
+    return "nothing"
+  end
+  return ("%s with %d"):format(
+    tostring(element:attributeValue("AXRole")),
+    #(element:attributeValue("AXChildren") or {})
+  )
+end
+
+--- What a client shows right now, for the console, when its panel offered
+--- nothing. From the outside a panel that closed again and one that was never
+--- drawn look the same, and only the second is something waiting would fix
+--- ([ADR 0064](../../docs/adr/0064-no-press-while-the-client-wakes.md)).
+local function windowSummary(appName)
+  local app = runningApp(appName)
+  local element = app and hs.axuielement.applicationElement(app)
+  local parts = {}
+  for _, candidate in ipairs((element and element:attributeValue("AXWindows")) or {}) do
+    parts[#parts + 1] = described(candidate)
+  end
+  return #parts > 0 and table.concat(parts, ", ") or "no window"
+end
+
 --- Click the control that carries one of `verbs`. It is looked for on the
 --- panel first and in the options menu second, because which of the two holds
 --- Disconnect depends on the state the agent is in.
@@ -748,10 +773,10 @@ local function panelPress(appName, verbs)
     -- press failed on a client that did offer Connect (ADR 0062). So it is
     -- looked at until one of the two is there, and the menu alone counts only
     -- on a second look, in case it is drawn before the button.
-    local target, popup
+    local target, popup, panel
     local menuSeen = false
     settle(function()
-      local panel = windowsOf(appName)[1] or window
+      panel = windowsOf(appName)[1] or window
       target = findPressable(panel, verbs)
       if target then
         return target
@@ -766,7 +791,8 @@ local function panelPress(appName, verbs)
       return nil
     end)
     if not target and not popup then
-      return nil, ("the %s panel stayed empty"):format(appName)
+      return nil,
+        ("the %s panel stayed empty (read %s; now %s)"):format(appName, described(panel), windowSummary(appName))
     end
     if not target then
       popup:performAction("AXShowMenu")
@@ -1546,6 +1572,7 @@ function obj:refresh(options)
       ) and not self.freshSpent,
       sessionEnded = self.sessionEnds,
       locked = self:screenLocked(),
+      arrivedAt = self.arrivedAt,
       preferred = self.preferred,
       -- The two reasons a client is off limits: it is not running, so there is
       -- nothing to click in, or somebody closed it and that stands (ADR 0031).
@@ -2787,6 +2814,9 @@ function obj:start()
       return
     end
     local now = os.time()
+    -- Every wake and every unlock, debounced or not: the client wakes with the
+    -- Mac either way, and nothing is pressed in it until it has (ADR 0064).
+    self.arrivedAt = now
     local quiet = not work.arrivalHoldsMark(self.slept, self.lastReadAt, now, self.interval)
     if quiet then
       self.logger.i(
@@ -2813,12 +2843,16 @@ function obj:start()
     if not arrival then
       -- One read of its own, so the window is used before it closes. Left to
       -- the timer, that only worked because the interval is shorter than the
-      -- window, and nothing pins the two together.
+      -- window, and nothing pins the two together. It comes just past the
+      -- seconds in which nothing is pressed; the clock counts whole seconds,
+      -- and the one more is the margin for that (ADR 0064).
       if event == watcher.screensDidUnlock then
-        self:refreshSoon({ autoconnect = true }, 2, quiet)
+        self:refreshSoon({ autoconnect = true }, autoconnect.SETTLE_AFTER_ARRIVAL + 1, quiet)
       end
       return
     end
+    -- An unlock on a Mac that stayed awake has its network already.
+    local stayedAwake = event == watcher.screensDidUnlock and not self.slept
     self.slept = false
     self.lastFreshStart = now
     self.freshSpent = false
@@ -2837,8 +2871,8 @@ function obj:start()
     -- Which of these may put a login window on screen is decided in `refresh`
     -- from `lastFreshStart`, so the whole window after the arrival counts and
     -- not one read of it.
-    for _, read in ipairs(work.WAKE_READS) do
-      self:refreshSoon({ autoconnect = read.autoconnect == true }, read.after, quiet)
+    for _, read in ipairs(work.arrivalReads(stayedAwake, autoconnect.SETTLE_AFTER_ARRIVAL)) do
+      self:refreshSoon({ autoconnect = read.autoconnect }, read.after, quiet)
     end
   end)
   self.wake:start()
