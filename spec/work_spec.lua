@@ -151,6 +151,44 @@ describe("work.reopensArrival", function()
   end)
 end)
 
+describe("work.arrivalReads", function()
+  local function shape(reads)
+    local out = {}
+    for _, read in ipairs(reads) do
+      out[#out + 1] = { read.after, read.autoconnect }
+    end
+    return out
+  end
+
+  it("keeps the early looks to reporting after a wake", function()
+    -- Wi-Fi is still associating; see WAKE_READS.
+    assert.same({ { 2, false }, { 6, false }, { 15, true } }, shape(work.arrivalReads(false, 5)))
+  end)
+
+  it("lets the looks past the settle press after an unlock on a Mac that stayed awake", function()
+    -- The network never left, and the timer's next tick fell inside the
+    -- client's wake transition three times out of three (ADR 0064).
+    assert.same({ { 2, false }, { 6, true }, { 15, true } }, shape(work.arrivalReads(true, 5)))
+  end)
+
+  it("lets nothing press inside the settle", function()
+    for _, read in ipairs(work.arrivalReads(true, 5)) do
+      if read.after <= 5 then
+        assert.is_false(read.autoconnect)
+      end
+    end
+  end)
+
+  it("reads a missing settle as a wake", function()
+    assert.same(shape(work.arrivalReads(false, 5)), shape(work.arrivalReads(true, nil)))
+  end)
+
+  it("hands out copies, so a caller cannot change WAKE_READS", function()
+    work.arrivalReads(true, 5)[2].autoconnect = "changed"
+    assert.is_nil(work.WAKE_READS[2].autoconnect)
+  end)
+end)
+
 describe("work.arrivalHoldsMark", function()
   it("holds it after a sleep, however fresh the last read looks", function()
     assert.is_true(work.arrivalHoldsMark(true, 1000, 1000, 10))

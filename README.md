@@ -190,6 +190,11 @@ retries its old session, offers no Connect while it does, and can take a minute
 to say that it needs a login
 ([ADR 0060](docs/adr/0060-the-arrival-press-stays-owed.md)).
 
+Nothing is pressed in a client's window or panel for the first five seconds
+after a wake or an unlock. GlobalProtect spends about three of them in what its
+log calls a wake transition, and a panel opened then has nothing in it to press
+([ADR 0064](docs/adr/0064-no-press-while-the-client-wakes.md)).
+
 Anything that makes the old failures meaningless puts it back on the fast path:
 the connection comes up, the Mac wakes, somebody unlocks it, or you toggle the
 setting. An unlock counts because a machine that has been sitting locked has had
