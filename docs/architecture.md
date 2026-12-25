@@ -70,10 +70,11 @@ rejected edit cannot leave a partly-applied one behind, and the result is
 written atomically or not at all.
 
 One click can mean several connections. **Disconnect everything** is
-`menu.disconnectAll(cfg, states)`, a plan of `{ id, name, verb }` asked for twice:
-once by the menu, to name what the row is about to close, and once by the adapter,
-to close exactly those. Protected connections are in neither
-([ADR 0020](adr/0020-disconnect-everything-leaves-the-protected-ones-alone.md)).
+`menu.disconnectAll(cfg, states)`, a plan of `{ id, name, verb, protected }` asked
+for twice: once by the menu, to name what the row is about to close, and once by
+the adapter, to close exactly those. Protected connections are in both, and both
+say which ones they are
+([ADR 0041](adr/0041-everything-means-everything.md)).
 
 ## One edit
 
@@ -140,8 +141,10 @@ the agent rather than to whatever has the keyboard
 ([ADR 0029](adr/0029-an-attempt-that-needs-a-person-waits-for-one.md)).
 
 All of it depends on an agent that answers, and the repair for one that does not
-is `globalprotect.restart`: `SIGTERM`, a wait, `SIGKILL`, `open -a`. It is allowed
-on a protected connection because it closes an application and not a tunnel
-([ADR 0021](adr/0021-restarting-the-agent-is-not-a-disconnect.md)), and
-`backends.canRestart` keeps it away from the backend where those two are the same
-thing.
+is `globalprotect.restart`: `launchctl bootout`, a wait until launchd has let the
+agent go, and `launchctl bootstrap`
+([ADR 0033](adr/0033-stopping-an-agent-that-launchd-restarts.md),
+[ADR 0048](adr/0048-an-agent-that-stays-loaded.md)). Stopping the agent ends the
+session, so `backends.canQuit` refuses it for a protected connection.
+`backends.canRestart` does not, because a restart ends with the client running
+([ADR 0034](adr/0034-a-protected-connection-keeps-its-repair.md)).
