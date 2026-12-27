@@ -54,7 +54,8 @@ could fail this way while the notice was still on screen.
 - `withPanel` remembers the client's windows before the press and waits for one
   that was not there. Two reads of `AXWindows` give elements that compare equal,
   which was measured. The closing click goes out only while a window the press
-  opened is still up.
+  opened is still up. Without a menu-bar item, `open` brings back a panel that
+  is already up instead of a new window, so that panel is taken as it is.
 - `flatten` now also records each element's subrole, description and whether it
   answers a press. This is what `gpui` reads.
 - When no panel turns up, the console names every window by its subrole, its
