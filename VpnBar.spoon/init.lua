@@ -423,7 +423,15 @@ local function withPanel(appName, body, wanted)
   if running then
     before = hs.axuielement.applicationElement(running):attributeValue("AXWindows") or {}
   end
-  local alreadyOpen = not item and gpui.panelAt(snapshot(appName)) ~= nil
+  -- Without an item, `open` brings back a panel that is already up rather than
+  -- a new window, so that panel is taken as it is and not waited for.
+  local openPanel
+  if not item then
+    local shown = snapshot(appName)
+    local at = gpui.panelAt(shown)
+    openPanel = at and shown[at].element or nil
+  end
+  local alreadyOpen = openPanel ~= nil
   if item then
     item:performAction("AXPress")
   else
@@ -439,15 +447,16 @@ local function withPanel(appName, body, wanted)
   end
   local element = hs.axuielement.applicationElement(app)
   -- The window the press opened, not the first one there is: a notice the
-  -- client left up earlier is a window too, and it came first (ADR 0065). A
-  -- panel that was already open before the press is the fallback.
-  local window
+  -- client left up earlier is a window too, and it came first (ADR 0065).
+  local window = openPanel
   for _ = 1, 30 do
-    window = windowsAdded(before, element:attributeValue("AXWindows"))[1]
     if window then
       break
     end
-    hs.timer.usleep(100000)
+    window = windowsAdded(before, element:attributeValue("AXWindows"))[1]
+    if not window then
+      hs.timer.usleep(100000)
+    end
   end
   window = window or realWindow(element)
 
