@@ -195,6 +195,12 @@ after a wake or an unlock. GlobalProtect spends about three of them in what its
 log calls a wake transition, and a panel opened then has nothing in it to press
 ([ADR 0064](docs/adr/0064-no-press-while-the-client-wakes.md)).
 
+Which of GlobalProtect's windows is its panel is read from what is in it, not
+from where it sits in the list. Thirty minutes before a session ends the client
+puts up a notice that stays until somebody closes it, and a press that took the
+first window read the notice instead of the panel beside it
+([ADR 0065](docs/adr/0065-the-panel-is-the-window-that-holds-it.md)).
+
 Anything that makes the old failures meaningless puts it back on the fast path:
 the connection comes up, the Mac wakes, somebody unlocks it, or you toggle the
 setting. An unlock counts because a machine that has been sitting locked has had
