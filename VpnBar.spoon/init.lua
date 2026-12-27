@@ -27,6 +27,7 @@ local form = require("vpnbar.form")
 local icon = require("vpnbar.icon")
 local work = require("vpnbar.work")
 local awsui = require("vpnbar.awsui")
+local gpui = require("vpnbar.gpui")
 local routes = require("vpnbar.routes")
 local statusitem = require("vpnbar.statusitem")
 local uplink = require("vpnbar.uplink")
@@ -233,14 +234,19 @@ local function walk(element, visit, depth)
   return nil
 end
 
+--- Whether an element answers a press.
+local function pressable(element)
+  for _, action in ipairs(element:actionNames() or {}) do
+    if action == "AXPress" then
+      return true
+    end
+  end
+  return false
+end
+
 local function findPressable(root, verbs)
   return walk(root, function(element)
-    local actions = element:actionNames() or {}
-    local pressable = false
-    for _, action in ipairs(actions) do
-      pressable = pressable or action == "AXPress"
-    end
-    if not pressable then
+    if not pressable(element) then
       return nil
     end
     local text = textOf(element)
@@ -284,6 +290,75 @@ local function keepingFocus(body)
   return table.unpack(results, 2, results.n)
 end
 
+--- The first thing in a list of windows that is actually a window.
+---
+--- A client with no window open still answers `AXWindows` with one entry, and
+--- that entry has the role `AXApplication` and a frame of nothing: a tree of
+--- menu bars rather than an interface. Taken at face value it is a window where
+--- every control is missing, which reads exactly like a client that has stopped
+--- offering them ([ADR 0032](../../docs/adr/0032-the-aws-client-is-driven-by-keyboard.md)).
+local function realWindow(element)
+  for _, candidate in ipairs((element and element:attributeValue("AXWindows")) or {}) do
+    if candidate:attributeValue("AXRole") == "AXWindow" then
+      return candidate
+    end
+  end
+  return nil
+end
+
+--- Every element of a window in the order the tree yields them, as plain data
+--- beside the elements themselves.
+---
+--- The data half is what `vpnbar/awsui.lua` reads, so which button belongs to
+--- which profile is decided by a pure function and tested without a client;
+--- the element half is what gets pressed.
+--- @param root table an accessibility element
+--- @return table nodes, table elements
+local function flatten(root)
+  local nodes, elements = {}, {}
+  walk(root, function(element)
+    nodes[#nodes + 1] = {
+      role = element:attributeValue("AXRole"),
+      subrole = element:attributeValue("AXSubrole"),
+      title = element:attributeValue("AXTitle"),
+      description = element:attributeValue("AXDescription"),
+      value = element:attributeValue("AXValue"),
+      selected = element:attributeValue("AXSelected") == true,
+      focused = element:attributeValue("AXFocused") == true,
+      pressable = pressable(element),
+    }
+    elements[#elements + 1] = element
+    return nil
+  end)
+  return nodes, elements
+end
+
+--- Every entry of a client's `AXWindows` as `vpnbar/gpui.lua` reads them, with
+--- the element beside each. Only a real window is walked: the entry a client
+--- with no window answers is the application with all its menus in it, close to
+--- two thousand elements on a locked screen, and none of them is a panel.
+local function snapshot(appName)
+  local app = runningApp(appName)
+  local element = app and hs.axuielement.applicationElement(app)
+  local windows = {}
+  for _, candidate in ipairs((element and element:attributeValue("AXWindows")) or {}) do
+    local role = candidate:attributeValue("AXRole")
+    local entry = {
+      role = role,
+      subrole = candidate:attributeValue("AXSubrole"),
+      title = candidate:attributeValue("AXTitle"),
+      element = candidate,
+    }
+    if role == "AXWindow" then
+      entry.nodes = flatten(candidate)
+    else
+      entry.nodes = { { role = role, title = entry.title } }
+    end
+    windows[#windows + 1] = entry
+  end
+  return windows
+end
+
 --- The panels a press without a menu-bar item left open, by client:
 --- { wanted = "connect"|"disconnect", at = seconds }.
 local leftOpen = {}
@@ -292,6 +367,26 @@ local leftOpen = {}
 local function windowCount(app)
   local element = app and hs.axuielement.applicationElement(app)
   return #((element and element:attributeValue("AXWindows")) or {})
+end
+
+--- The windows in `now` that were not in `before`.
+---
+--- Elements compare equal across two reads of `AXWindows` (measured on
+--- 27.12.2026), so this is the window a press opened, whatever else the client
+--- already had on screen. Its session notice is one such thing, and it stays
+--- up for hours ([ADR 0065](../../docs/adr/0065-the-panel-is-the-window-that-holds-it.md)).
+local function windowsAdded(before, now)
+  local added = {}
+  for _, candidate in ipairs(now or {}) do
+    local known = false
+    for _, old in ipairs(before or {}) do
+      known = known or old == candidate
+    end
+    if not known and candidate:attributeValue("AXRole") == "AXWindow" then
+      added[#added + 1] = candidate
+    end
+  end
+  return added
 end
 
 --- Close the one window a client has, with a key only that client gets. Two
@@ -323,7 +418,12 @@ local function withPanel(appName, body, wanted)
   if not item and not (wanted and runningApp(appName)) then
     return nil, err
   end
-  local alreadyOpen = not item and windowCount(runningApp(appName)) > 0
+  local before = {}
+  local running = runningApp(appName)
+  if running then
+    before = hs.axuielement.applicationElement(running):attributeValue("AXWindows") or {}
+  end
+  local alreadyOpen = not item and gpui.panelAt(snapshot(appName)) ~= nil
   if item then
     item:performAction("AXPress")
   else
@@ -338,14 +438,18 @@ local function withPanel(appName, body, wanted)
     return nil, appName .. " is not running"
   end
   local element = hs.axuielement.applicationElement(app)
+  -- The window the press opened, not the first one there is: a notice the
+  -- client left up earlier is a window too, and it came first (ADR 0065). A
+  -- panel that was already open before the press is the fallback.
   local window
   for _ = 1, 30 do
-    window = (element:attributeValue("AXWindows") or {})[1]
+    window = windowsAdded(before, element:attributeValue("AXWindows"))[1]
     if window then
       break
     end
     hs.timer.usleep(100000)
   end
+  window = window or realWindow(element)
 
   -- Under a pcall, so the panel is closed again whatever the body does. A body
   -- that raised used to skip the press below and leave the panel open over
@@ -364,8 +468,10 @@ local function withPanel(appName, body, wanted)
 
   if item then
     -- The click that closes the panel opens one that is already gone, and a
-    -- click elsewhere closes it at any time.
-    if windowCount(app) > 0 then
+    -- click elsewhere closes it at any time. So it is sent only while a window
+    -- the press opened is still up: counting every window counted the notice,
+    -- and the click then opened the panel again and left it there.
+    if #windowsAdded(before, element:attributeValue("AXWindows")) > 0 then
       item:performAction("AXPress")
     end
   elseif alreadyOpen then
@@ -413,22 +519,6 @@ local function panelState(appName)
   return state or "unknown"
 end
 
---- The first thing in a list of windows that is actually a window.
----
---- A client with no window open still answers `AXWindows` with one entry, and
---- that entry has the role `AXApplication` and a frame of nothing: a tree of
---- menu bars rather than an interface. Taken at face value it is a window where
---- every control is missing, which reads exactly like a client that has stopped
---- offering them ([ADR 0032](../../docs/adr/0032-the-aws-client-is-driven-by-keyboard.md)).
-local function realWindow(element)
-  for _, candidate in ipairs((element and element:attributeValue("AXWindows")) or {}) do
-    if candidate:attributeValue("AXRole") == "AXWindow" then
-      return candidate
-    end
-  end
-  return nil
-end
-
 local function windowOf(appName, cfg)
   local app = runningApp(appName)
   if not app then
@@ -458,30 +548,6 @@ local function windowOf(appName, cfg)
   -- ask. Only its icon in the menu bar does, so that is what the message says
   -- rather than a second attempt that would fail the same way.
   return nil, ("%s has no window to click in; its menu bar icon opens one"):format(appName)
-end
-
---- Every element of a window in the order the tree yields them, as plain data
---- beside the elements themselves.
----
---- The data half is what `vpnbar/awsui.lua` reads, so which button belongs to
---- which profile is decided by a pure function and tested without a client;
---- the element half is what gets pressed.
---- @param root table an accessibility element
---- @return table nodes, table elements
-local function flatten(root)
-  local nodes, elements = {}, {}
-  walk(root, function(element)
-    nodes[#nodes + 1] = {
-      role = element:attributeValue("AXRole"),
-      title = element:attributeValue("AXTitle"),
-      value = element:attributeValue("AXValue"),
-      selected = element:attributeValue("AXSelected") == true,
-      focused = element:attributeValue("AXFocused") == true,
-    }
-    elements[#elements + 1] = element
-    return nil
-  end)
-  return nodes, elements
 end
 
 --- Press one control, by focusing it and sending it a key.
@@ -738,52 +804,36 @@ local function connectRow(appName, row, cfg)
   return true, nil
 end
 
---- An element as the console names it: its role and how many children it has.
-local function described(element)
-  if not element then
-    return "nothing"
-  end
-  return ("%s with %d"):format(
-    tostring(element:attributeValue("AXRole")),
-    #(element:attributeValue("AXChildren") or {})
-  )
-end
-
---- What a client shows right now, for the console, when its panel offered
---- nothing. From the outside a panel that closed again and one that was never
---- drawn look the same, and only the second is something waiting would fix
---- ([ADR 0064](../../docs/adr/0064-no-press-while-the-client-wakes.md)).
-local function windowSummary(appName)
-  local app = runningApp(appName)
-  local element = app and hs.axuielement.applicationElement(app)
-  local parts = {}
-  for _, candidate in ipairs((element and element:attributeValue("AXWindows")) or {}) do
-    parts[#parts + 1] = described(candidate)
-  end
-  return #parts > 0 and table.concat(parts, ", ") or "no window"
-end
-
 --- Click the control that carries one of `verbs`. It is looked for on the
 --- panel first and in the options menu second, because which of the two holds
 --- Disconnect depends on the state the agent is in.
 local function panelPress(appName, verbs)
-  local ok, err = withPanel(appName, function(window)
+  local ok, err = withPanel(appName, function()
     -- The panel can be a window before there is anything in it. Read once,
     -- right after an unlock, it had neither the button nor the menu, and the
     -- press failed on a client that did offer Connect (ADR 0062). So it is
     -- looked at until one of the two is there, and the menu alone counts only
     -- on a second look, in case it is drawn before the button.
-    local target, popup, panel
+    --
+    -- Which window is the panel is decided by what is in it, every look anew,
+    -- and not by its place in the list: the session notice came first, held
+    -- neither, and the press gave up beside a panel offering Connect (ADR 0065).
+    local target, popup, windows
     local menuSeen = false
     settle(function()
-      panel = windowsOf(appName)[1] or window
-      target = findPressable(panel, verbs)
-      if target then
-        return target
+      windows = snapshot(appName)
+      local at, kind = gpui.panelAt(windows, verbs)
+      local panel = at and windows[at].element
+      if kind == "button" then
+        target = findPressable(panel, verbs)
+        if target then
+          return target
+        end
       end
-      popup = walk(panel, function(element)
-        return element:attributeValue("AXRole") == "AXPopUpButton" and element or nil
-      end)
+      popup = panel
+        and walk(panel, function(element)
+          return element:attributeValue("AXRole") == "AXPopUpButton" and element or nil
+        end)
       if popup and menuSeen then
         return popup
       end
@@ -791,8 +841,7 @@ local function panelPress(appName, verbs)
       return nil
     end)
     if not target and not popup then
-      return nil,
-        ("the %s panel stayed empty (read %s; now %s)"):format(appName, described(panel), windowSummary(appName))
+      return nil, ("the %s panel stayed empty (%s)"):format(appName, gpui.describe(windows))
     end
     if not target then
       popup:performAction("AXShowMenu")

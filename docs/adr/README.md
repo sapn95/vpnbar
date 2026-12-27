@@ -70,3 +70,4 @@ whether their idea was considered or simply missed.
 | [0062](0062-the-panel-is-read-once-it-has-something-in-it.md) | The panel is read once it has something in it |
 | [0063](0063-an-unlock-without-a-sleep-keeps-the-mark.md) | An unlock without a sleep keeps the mark |
 | [0064](0064-no-press-while-the-client-wakes.md) | No press while the client wakes |
+| [0065](0065-the-panel-is-the-window-that-holds-it.md) | The panel is the window that holds it |
